@@ -38,14 +38,14 @@ interface ChannelStripProps {
 }
 
 const SOURCE_OPTIONS: { value: InputSourceKind; label: string }[] = [
-  { value: 'none', label: 'Entrée HW (Silence)' },
+  { value: 'none', label: 'HW Input (Silence)' },
   { value: 'kick_groove', label: 'Synth: Kick & Groove' },
-  { value: 'bass_synth', label: 'Synth: Basse Analog' },
+  { value: 'bass_synth', label: 'Synth: Analog Bass' },
   { value: 'epiano_chord', label: 'Synth: E-Piano' },
-  { value: 'lead_arp', label: 'Synth: Arpège Lead' },
-  { value: 'pink_noise', label: 'Bruit Rose' },
-  { value: 'sine_1k', label: 'Oscillateur 440 Hz' },
-  { value: 'microphone', label: 'Microphone Live' },
+  { value: 'lead_arp', label: 'Synth: Lead Arp' },
+  { value: 'pink_noise', label: 'Pink Noise' },
+  { value: 'sine_1k', label: '440 Hz Oscillator' },
+  { value: 'microphone', label: 'Live Microphone' },
 ];
 
 function serializeInputRoute(route: HardwareInputRoute): string {
@@ -126,7 +126,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
 
   return (
     <section
-      aria-label={`Tranche ${strip.name}`}
+      aria-label={`Strip ${strip.name}`}
       className={`flex flex-col w-[138px] shrink-0 border rounded-md p-2.5 gap-2 transition-opacity ${stripBg} ${
         isDimmedBySolo ? 'opacity-65' : 'opacity-100'
       }`}
@@ -139,8 +139,8 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               type="button"
               disabled={!canMoveLeft}
               onClick={() => onMoveStrip(strip.id, -1)}
-              aria-label={`Déplacer ${strip.name} à gauche`}
-              title="Déplacer la piste vers la gauche"
+              aria-label={`Move ${strip.name} left`}
+              title="Move input strip left"
               className="p-0.5 rounded border border-[var(--border-main)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-main)] disabled:opacity-30 disabled:cursor-default cursor-pointer shrink-0"
             >
               <ChevronLeft className="w-3 h-3" />
@@ -150,7 +150,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
             type="text"
             value={strip.name}
             maxLength={14}
-            aria-label={`Nom de la tranche ${strip.name}`}
+            aria-label={`Strip name ${strip.name}`}
             onChange={(e) =>
               onUpdate(strip.id, (s) => ({ ...s, name: e.target.value }))
             }
@@ -161,8 +161,8 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               type="button"
               disabled={!canMoveRight}
               onClick={() => onMoveStrip(strip.id, 1)}
-              aria-label={`Déplacer ${strip.name} à droite`}
-              title="Déplacer la piste vers la droite"
+              aria-label={`Move ${strip.name} right`}
+              title="Move input strip right"
               className="p-0.5 rounded border border-[var(--border-main)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-main)] disabled:opacity-30 disabled:cursor-default cursor-pointer shrink-0"
             >
               <ChevronRight className="w-3 h-3" />
@@ -178,7 +178,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       {isInput ? (
         <div className="flex flex-col gap-1">
           <select
-            aria-label={`Entrée matérielle ${strip.name}`}
+            aria-label={`Hardware input ${strip.name}`}
             value={serializeInputRoute(strip.inputRoute)}
             onChange={(e) => {
               const nextRoute = parseInputRoute(e.target.value);
@@ -189,9 +189,9 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               }));
             }}
             className="w-full bg-[var(--bg-control)] border border-amber-500/35 rounded px-1.5 py-1 text-[10px] text-amber-200 focus:outline-none focus:border-amber-400 truncate"
-            title="Sélecteur d'entrée physique (carte son)"
+            title="Physical input selector (audio interface)"
           >
-            <option value="none">Entrée : Aucune</option>
+            <option value="none">Input: None</option>
             {Array.from({ length: inChannelCount }, (_, ch) => (
               <option key={`in-m-${ch}`} value={`mono:${ch}`}>
                 In {ch + 1} (Mono)
@@ -201,14 +201,14 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               const ch = pair * 2;
               return (
                 <option key={`in-s-${ch}`} value={`stereo:${ch}`}>
-                  In {ch + 1}/{ch + 2} (Stéréo)
+                  In {ch + 1}/{ch + 2} (Stereo)
                 </option>
               );
             })}
           </select>
 
           <select
-            aria-label={`Sortie directe ${strip.name}`}
+            aria-label={`Direct output ${strip.name}`}
             value={serializeOutputRoute(strip.outputRoute)}
             onChange={(e) => {
               const nextRoute = parseOutputRoute(e.target.value);
@@ -218,15 +218,15 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               }));
             }}
             className="w-full bg-[var(--bg-control)] border border-sky-500/35 rounded px-1.5 py-1 text-[10px] text-sky-200 focus:outline-none focus:border-sky-400 truncate"
-            title="Sélecteur de sortie (Master ou sortie matérielle directe)"
+            title="Output selector (Master or direct hardware output)"
           >
-            <option value="master">Vers Master</option>
-            <option value="none">Sortie : Aucune</option>
+            <option value="master">To Master</option>
+            <option value="none">Out: None</option>
             {Array.from({ length: Math.floor(outChannelCount / 2) }, (_, pair) => {
               const ch = pair * 2;
               return (
                 <option key={`in-out-s-${ch}`} value={`stereo:${ch}`}>
-                  Out {ch + 1}/{ch + 2} (Stéréo)
+                  Out {ch + 1}/{ch + 2} (Stereo)
                 </option>
               );
             })}
@@ -238,7 +238,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
           </select>
 
           <select
-            aria-label={`Source audio ${strip.name}`}
+            aria-label={`Audio source ${strip.name}`}
             value={strip.source}
             onChange={(e) =>
               onUpdate(strip.id, (s) => ({
@@ -247,7 +247,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               }))
             }
             className="w-full bg-[var(--bg-control)] border border-[var(--border-main)] rounded px-1.5 py-1 text-[10px] text-[var(--text-main)] focus:outline-none focus:border-sky-500 truncate"
-            title="Source de test Web Audio"
+            title="Web Audio test source"
           >
             {SOURCE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -259,7 +259,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       ) : (
         <div className="flex flex-col gap-1">
           <select
-            aria-label={`Sortie matérielle ${strip.name}`}
+            aria-label={`Hardware output ${strip.name}`}
             value={serializeOutputRoute(strip.outputRoute)}
             onChange={(e) => {
               const nextRoute = parseOutputRoute(e.target.value);
@@ -274,15 +274,15 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
                 ? 'border-amber-500/35 text-amber-200 focus:border-amber-400'
                 : 'border-sky-500/35 text-sky-200 focus:border-sky-400'
             }`}
-            title="Sélecteur de sortie physique (carte son)"
+            title="Physical output selector (audio interface)"
           >
-            <option value="none">Sortie : Aucune</option>
-            {isAux && <option value="master">Vers Master</option>}
+            <option value="none">Out: None</option>
+            {isAux && <option value="master">To Master</option>}
             {Array.from({ length: Math.floor(outChannelCount / 2) }, (_, pair) => {
               const ch = pair * 2;
               return (
                 <option key={`out-s-${ch}`} value={`stereo:${ch}`}>
-                  Out {ch + 1}/{ch + 2} (Stéréo)
+                  Out {ch + 1}/{ch + 2} (Stereo)
                 </option>
               );
             })}
@@ -304,16 +304,16 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
               }`}
               title={
                 isAuxStereo
-                  ? 'Séparer cette paire en 2 bus Mono indépendants'
-                  : 'Recombiner en 1 bus Stéréo'
+                  ? 'Split this pair into 2 independent Mono buses'
+                  : 'Recombine into 1 Stereo bus'
               }
             >
               <Split className="w-2.5 h-2.5 shrink-0" />
-              <span>{isAuxStereo ? 'Stéréo → Mono' : 'Mono → Stéréo'}</span>
+              <span>{isAuxStereo ? 'Stereo → Mono' : 'Mono → Stereo'}</span>
             </button>
           ) : (
             <div className="h-[24px] flex items-center justify-center text-[10px] font-mono text-amber-300 bg-[var(--bg-control)] border border-[var(--border-main)] rounded">
-              Sortie Principale
+              Main Output
             </div>
           )}
         </div>
@@ -347,42 +347,42 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
                 }`}
                 title={
                   isInputStereo
-                    ? 'Séparer cette paire en 2 tranches Mono indépendantes (double le nombre d’entrées)'
-                    : 'Recombiner en 1 tranche Stéréo'
+                    ? 'Split this pair into 2 independent Mono strips (doubles input count)'
+                    : 'Recombine into 1 Stereo strip'
                 }
               >
                 <Split className="w-2.5 h-2.5 shrink-0" />
-                <span>{isInputStereo ? 'Stéréo → Mono' : 'Mono → Stéréo'}</span>
+                <span>{isInputStereo ? 'Stereo → Mono' : 'Mono → Stereo'}</span>
               </button>
             )}
 
-            {/* Routage MIDI (Appareil + Canal) — PISTES D'ENTRÉE UNIQUEMENT */}
+            {/* MIDI Routing (Device + Channel) — INPUT STRIPS ONLY */}
             <div className="w-full flex flex-col gap-1 pt-1 border-t border-[var(--border-main)]">
               <select
-                aria-label={`Appareil MIDI ${strip.name}`}
+                aria-label={`MIDI Device ${strip.name}`}
                 value={strip.midiDevice}
                 onChange={(e) =>
                   onUpdate(strip.id, (s) => ({ ...s, midiDevice: e.target.value }))
                 }
                 className="w-full bg-[var(--bg-control)] border border-emerald-500/35 rounded px-1.5 py-0.5 text-[10px] text-emerald-200 focus:outline-none focus:border-emerald-400 truncate"
-                title="Appareil MIDI source pour cette tranche d'entrée"
+                title="Source MIDI device for this input strip"
               >
-                <option value="all">MIDI : Tous</option>
-                <option value="none">MIDI : Aucun</option>
+                <option value="all">MIDI: All</option>
+                <option value="none">MIDI: None</option>
                 {midiPorts.map((port) => (
                   <option key={port.id} value={port.name}>
-                    MIDI : {port.name}
+                    MIDI: {port.name}
                   </option>
                 ))}
                 {strip.midiDevice !== 'all' &&
                   strip.midiDevice !== 'none' &&
                   !midiPorts.some((p) => p.name === strip.midiDevice) && (
-                    <option value={strip.midiDevice}>MIDI : {strip.midiDevice}</option>
+                    <option value={strip.midiDevice}>MIDI: {strip.midiDevice}</option>
                   )}
               </select>
 
               <select
-                aria-label={`Canal MIDI ${strip.name}`}
+                aria-label={`MIDI Channel ${strip.name}`}
                 value={strip.midiChannel === null ? 'off' : String(strip.midiChannel)}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -392,15 +392,15 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
                   }));
                 }}
                 className="w-full bg-[var(--bg-control)] border border-[var(--border-main)] rounded px-1.5 py-0.5 text-[10px] text-[var(--text-main)] focus:outline-none focus:border-emerald-400 truncate"
-                title="Canal MIDI reçu par cette tranche d'entrée"
+                title="MIDI channel received by this input strip"
               >
-                <option value="off">Canal MIDI : OFF</option>
-                <option value="0">Canal MIDI : OMNI (1-16)</option>
+                <option value="off">MIDI Ch: OFF</option>
+                <option value="0">MIDI Ch: OMNI (1-16)</option>
                 {Array.from({ length: 16 }, (_, chIdx) => {
                   const ch = chIdx + 1;
                   return (
                     <option key={`mch-${ch}`} value={String(ch)}>
-                      Canal MIDI : CH {ch}
+                      MIDI Ch: CH {ch}
                     </option>
                   );
                 })}
@@ -411,13 +411,13 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
           <div className="h-[104px] flex flex-col items-center justify-center text-center px-1">
             <span className="text-[10px] font-medium text-slate-400">
               {isMaster
-                ? 'Bus Master'
+                ? 'Master Bus'
                 : isAuxStereo
-                  ? 'Bus Aux Stéréo'
-                  : 'Bus Aux Mono'}
+                  ? 'Stereo Aux Bus'
+                  : 'Mono Aux Bus'}
             </span>
             <span className="text-[10px] font-mono text-slate-500">
-              {isMaster ? 'Sans Gain / Solo' : 'Sans Gain'}
+              {isMaster ? 'No Gain / Solo' : 'No Gain'}
             </span>
           </div>
         )}
@@ -452,8 +452,8 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
                   className="flex-1 flex items-center gap-1 text-left truncate min-w-0 py-0.5 cursor-pointer focus:outline-none"
                   title={
                     hasPlugin
-                      ? `${slot.plugin!.name} (${slot.plugin!.format}) — Cliquer pour éditer`
-                      : `Ajouter un plugin AU/VST3/VST2 (Slot ${slot.slotIndex + 1}/5)`
+                      ? `${slot.plugin!.name} (${slot.plugin!.format}) — Click to edit`
+                      : `Add AU/VST3/VST2 plugin (Slot ${slot.slotIndex + 1}/5)`
                   }
                 >
                   {hasPlugin ? (
@@ -499,13 +499,13 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
                           ? 'text-slate-600 hover:text-slate-400'
                           : 'text-emerald-400 hover:text-emerald-300'
                       }`}
-                      title={slot.bypassed ? 'Activer le plugin' : 'Bypass'}
+                      title={slot.bypassed ? 'Enable plugin' : 'Bypass'}
                     >
                       <Power className="w-2.5 h-2.5" />
                     </button>
                     <button
                       type="button"
-                      aria-label={`Retirer ${slot.plugin!.name}`}
+                      aria-label={`Remove ${slot.plugin!.name}`}
                       onClick={() =>
                         onUpdate(strip.id, (s) => ({
                           ...s,
@@ -517,7 +517,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
                         }))
                       }
                       className="p-0.5 rounded text-slate-500 hover:text-red-400 cursor-pointer"
-                      title="Retirer le plugin"
+                      title="Remove plugin"
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -532,7 +532,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       {/* 5-Band Rotary EQ (with 5th Mid 1 kHz knob centered in the middle) */}
       <div className="flex flex-col gap-1.5 border-b border-[var(--border-main)] pb-2">
         <div className="flex items-center justify-between px-0.5">
-          <span className="text-[10px] font-medium text-[var(--text-muted)]">EQ 5 Bandes</span>
+          <span className="text-[10px] font-medium text-[var(--text-muted)]">5-Band EQ</span>
           <button
             type="button"
             onClick={() =>
@@ -641,7 +641,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       {!isMaster ? (
         <div className="flex flex-col gap-1.5 border-b border-[var(--border-main)] pb-2">
           <span className="text-[10px] font-medium text-[var(--text-muted)] px-0.5">
-            Envois Aux ({activeAuxSends.length})
+            Aux Sends ({activeAuxSends.length})
           </span>
           <div className="grid grid-cols-2 gap-y-1.5 gap-x-1 place-items-center">
             {activeAuxSends.map((sendItem) => (
@@ -670,7 +670,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       ) : (
         <div className="flex-1 flex items-center justify-center border-b border-[var(--border-main)] py-3 text-center">
           <span className="text-[10px] font-mono text-[var(--text-muted)] px-1">
-            Sortie Sommation Principale
+            Main Summing Output
           </span>
         </div>
       )}

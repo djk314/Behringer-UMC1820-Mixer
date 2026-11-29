@@ -146,7 +146,7 @@ mod platform {
                 .map(|e| format!("*.{e}"))
                 .collect::<Vec<_>>()
                 .join(" ");
-            cmd.arg(format!("--file-filter=Fichiers ({pattern}) | {pattern}"));
+            cmd.arg(format!("--file-filter=Files ({pattern}) | {pattern}"));
         }
         if let Ok(out) = cmd.output() {
             if out.status.success() {

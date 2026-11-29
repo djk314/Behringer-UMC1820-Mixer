@@ -28,7 +28,7 @@ impl DecodedAudioTrack {
 }
 
 pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
-    let file = File::open(path).map_err(|e| format!("Impossible d'ouvrir le fichier: {e}"))?;
+    let file = File::open(path).map_err(|e| format!("Unable to open file: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
@@ -43,7 +43,7 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
             &FormatOptions::default(),
             &MetadataOptions::default(),
         )
-        .map_err(|e| format!("Format audio non supporté (MP3/WAV): {e}"))?;
+        .map_err(|e| format!("Unsupported audio format (MP3/WAV): {e}"))?;
 
     let mut format = probed.format;
     let track = format
@@ -54,7 +54,7 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
                 .iter()
                 .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         })
-        .ok_or_else(|| "Aucune piste audio trouvée dans le fichier".to_string())?;
+        .ok_or_else(|| "No audio track found in file".to_string())?;
 
     let track_id = track.id;
     let codec_params = track.codec_params.clone();
@@ -62,7 +62,7 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&codec_params, &DecoderOptions::default())
-        .map_err(|e| format!("Initialisation décodeur impossible: {e}"))?;
+        .map_err(|e| format!("Unable to initialize audio decoder: {e}"))?;
 
     let mut left = Vec::new();
     let mut right = Vec::new();
@@ -76,7 +76,7 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
                 decoder.reset();
                 continue;
             }
-            Err(err) => return Err(format!("Erreur lecture flux audio: {err}")),
+            Err(err) => return Err(format!("Audio stream read error: {err}")),
         };
 
         if packet.track_id() != track_id {
@@ -106,12 +106,12 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
                 decoder.reset();
                 continue;
             }
-            Err(err) => return Err(format!("Erreur décodage audio: {err}")),
+            Err(err) => return Err(format!("Audio decoding error: {err}")),
         }
     }
 
     if left.is_empty() {
-        return Err("Le fichier audio ne contient aucun échantillon exploitable".into());
+        return Err("Audio file contains no usable samples".into());
     }
     if sample_rate == 0 {
         sample_rate = fallback_sr;
@@ -120,7 +120,7 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudioTrack, String> {
     let title = path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("Piste audio")
+        .unwrap_or("Audio Track")
         .to_string();
 
     Ok(DecodedAudioTrack {

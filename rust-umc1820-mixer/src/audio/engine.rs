@@ -259,7 +259,7 @@ pub fn start_audio_engine(
             })
         })
         .or_else(|| host.default_output_device())
-        .ok_or_else(|| "Aucun périphérique de sortie CoreAudio/ALSA détecté".to_string())?;
+        .ok_or_else(|| "No CoreAudio/ALSA output device detected".to_string())?;
 
     let input_device = host
         .input_devices()
@@ -279,7 +279,7 @@ pub fn start_audio_engine(
     let device_name = output_device.name().unwrap_or_else(|_| "Audio Device".into());
     let supported_out = output_device
         .default_output_config()
-        .map_err(|e| format!("Config sortie impossible: {e}"))?;
+        .map_err(|e| format!("Invalid output configuration: {e}"))?;
 
     let sample_rate = supported_out.sample_rate().0;
     let out_channels = supported_out.channels() as usize;
@@ -316,7 +316,7 @@ pub fn start_audio_engine(
                     move |data: &[f32], _| {
                         let _ = audio_in_tx.push_slice(data);
                     },
-                    |err| eprintln!("Erreur flux entrée CoreAudio/ALSA: {err}"),
+                    |err| eprintln!("CoreAudio/ALSA input stream error: {err}"),
                     None,
                 )
                 .or_else(|_| {
@@ -328,7 +328,7 @@ pub fn start_audio_engine(
                         move |data: &[f32], _| {
                             let _ = tx2.push_slice(data);
                         },
-                        |err| eprintln!("Erreur flux entrée CoreAudio/ALSA: {err}"),
+                        |err| eprintln!("CoreAudio/ALSA input stream error: {err}"),
                         None,
                     )
                 });
@@ -827,22 +827,22 @@ pub fn start_audio_engine(
         .build_output_stream(
             &fixed_out_cfg,
             make_callback(Arc::clone(&shared_cb)),
-            |err| eprintln!("Erreur flux sortie CoreAudio/ALSA: {err}"),
+            |err| eprintln!("CoreAudio/ALSA output stream error: {err}"),
             None,
         )
         .or_else(|_| {
             output_device.build_output_stream(
                 &default_out_cfg,
                 make_callback(Arc::clone(&shared_cb)),
-                |err| eprintln!("Erreur flux sortie CoreAudio/ALSA: {err}"),
+                |err| eprintln!("CoreAudio/ALSA output stream error: {err}"),
                 None,
             )
         })
-        .map_err(|e| format!("Échec ouverture flux sortie: {e}"))?;
+        .map_err(|e| format!("Failed to open output stream: {e}"))?;
 
     output_stream
         .play()
-        .map_err(|e| format!("Échec démarrage flux sortie: {e}"))?;
+        .map_err(|e| format!("Failed to start output stream: {e}"))?;
 
     Ok(AudioEngineHandle {
         command_tx: cmd_tx,

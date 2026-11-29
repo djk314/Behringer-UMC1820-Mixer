@@ -20,7 +20,6 @@ import { PluginModal } from './components/PluginModal';
 import { RemoteControlView, RemoteWsStatus } from './components/RemoteControlView';
 import { RoutingMatrixView } from './components/RoutingMatrixView';
 import { RustCodeExplorer } from './components/RustCodeExplorer';
-import { RUST_PROJECT_FILES } from './data/rustProjectFiles';
 import {
   AudioBufferLatencyPreset,
   AuxPairStereoState,
@@ -45,7 +44,7 @@ import {
   formatInputRouteLabel,
   formatOutputRouteLabel,
 } from './types/mixer';
-import { buildZipArchive } from './utils/zipBuilder';
+import { downloadRustProjectZip } from './utils/downloadRustZip';
 
 type ActiveTab = 'console' | 'routing' | 'remote' | 'rust';
 type OsDriverProfile = 'macos_coreaudio' | 'linux_alsa';
@@ -59,11 +58,11 @@ const DEFAULT_AUX_PAIRS: AuxPairStereoState = [true, true, true, true];
 const DEFAULT_INPUT_ORDER: number[] = Array.from({ length: NUM_INPUT_STRIPS }, (_, i) => i);
 
 const UI_THEMES: { id: UiThemeId; label: string; swatch: string; isLight: boolean }[] = [
-  { id: 'noir_studio', label: '1. Noir Studio (Très sombre)', swatch: '#05070B', isLight: false },
-  { id: 'nuit_console', label: '2. Nuit Console (Sombre)', swatch: '#0B0E14', isLight: false },
-  { id: 'ardoise', label: '3. Ardoise (Moyen)', swatch: '#1E2430', isLight: false },
-  { id: 'titane', label: '4. Titane (Clair)', swatch: '#D6DCE6', isLight: true },
-  { id: 'lumiere_jour', label: '5. Lumière Jour (Très clair)', swatch: '#F4F6FA', isLight: true },
+  { id: 'noir_studio', label: '1. Studio Black (Very Dark)', swatch: '#05070B', isLight: false },
+  { id: 'nuit_console', label: '2. Console Night (Dark)', swatch: '#0B0E14', isLight: false },
+  { id: 'ardoise', label: '3. Slate (Medium)', swatch: '#1E2430', isLight: false },
+  { id: 'titane', label: '4. Titanium (Light)', swatch: '#D6DCE6', isLight: true },
+  { id: 'lumiere_jour', label: '5. Daylight (Very Light)', swatch: '#F4F6FA', isLight: true },
 ];
 
 function normalizeInputOrder(raw: unknown): number[] {
@@ -89,9 +88,9 @@ const HARDWARE_PROFILES: Record<
   { label: string; in: number; out: number }
 > = {
   umc1820: { label: 'Behringer UMC1820 (8 IN / 10 OUT)', in: 8, out: 10 },
-  stereo_2x2: { label: 'Interface Standard (2 IN / 2 OUT)', in: 2, out: 2 },
-  quad_4x4: { label: 'Interface 4×4 (4 IN / 4 OUT)', in: 4, out: 4 },
-  studio_16x16: { label: 'Interface Studio (16 IN / 16 OUT)', in: 16, out: 16 },
+  stereo_2x2: { label: 'Standard Interface (2 IN / 2 OUT)', in: 2, out: 2 },
+  quad_4x4: { label: '4×4 Interface (4 IN / 4 OUT)', in: 4, out: 4 },
+  studio_16x16: { label: 'Studio Interface (16 IN / 16 OUT)', in: 16, out: 16 },
 };
 
 const EMPTY_AUX_SENDS: AuxSendsTuple = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -160,7 +159,7 @@ function createInitialStrips(): StripState[] {
   inputs[0].eq.lowGainDb = 2.5;
   inputs[0].eq.highGainDb = 1.5;
 
-  inputs[2].name = 'Basse Synth';
+  inputs[2].name = 'Analog Bass';
   inputs[2].inserts[0] = {
     slotIndex: 0,
     plugin: PLUGIN_CATALOG[2], // AUFilter HPF
@@ -536,8 +535,8 @@ export default function App() {
         setWsStatus('error');
         setWsError(
           window.location.protocol === 'https:'
-            ? 'Connexion ws:// bloquée depuis HTTPS. Ouvrez directement http://<IP-du-Mac>:8080 sur Safari iPad.'
-            : 'Impossible de joindre le serveur WebSocket du Mac.'
+            ? 'ws:// blocked from HTTPS. Open http://<Mac-IP>:8080 directly in iPad Safari.'
+            : 'Unable to reach the Mac WebSocket server.'
         );
       };
       sock.onclose = () => {
@@ -690,7 +689,7 @@ export default function App() {
       };
     } catch {
       setWsStatus('error');
-      setWsError('URL WebSocket invalide.');
+      setWsError('Invalid WebSocket URL.');
     }
   }, [disconnectRemoteWs, wsAddress]);
 
@@ -707,7 +706,7 @@ export default function App() {
   const bindMidiInputs = useCallback((access: MIDIAccess) => {
     const discovered: MidiPortInfo[] = [];
     for (const input of access.inputs.values()) {
-      const portName = input.name?.trim() || `Port MIDI ${discovered.length + 1}`;
+      const portName = input.name?.trim() || `MIDI Port ${discovered.length + 1}`;
       discovered.push({ id: input.id, name: portName });
       input.onmidimessage = (event: MIDIMessageEvent) => {
         const snapshot = latestMidiStateRef.current;
@@ -925,10 +924,10 @@ export default function App() {
     );
     showTemporaryNotice(
       device === 'all'
-        ? 'MIDI : Tous les appareils sur les entrées'
+        ? 'MIDI: All devices routed to input strips'
         : device === 'none'
-          ? 'MIDI coupé sur les entrées'
-          : `MIDI entrées → ${device}`
+          ? 'MIDI disabled on input strips'
+          : `Input MIDI → ${device}`
     );
   };
 
@@ -1067,7 +1066,7 @@ export default function App() {
       setSampleRate(engineRef.current.getSampleRate());
     }
     const ms = ((nextFrames / Math.max(1, sampleRate)) * 1000).toFixed(1);
-    showTemporaryNotice(`Buffer audio : ${nextFrames} smp (~${ms} ms)`);
+    showTemporaryNotice(`Audio buffer: ${nextFrames} smp (~${ms} ms)`);
   };
 
   const handleToggleAuxPair = (pairIndex: number) => {
@@ -1196,7 +1195,7 @@ export default function App() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showTemporaryNotice('Set sauvegardé (.umcset.json)');
+    showTemporaryNotice('Set saved (.umcset.json)');
   };
 
   const handleLoadSetFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1208,7 +1207,7 @@ export default function App() {
       const parsed = JSON.parse(text);
       const normalized = normalizeLoadedSnapshot(parsed);
       if (!normalized) {
-        showTemporaryNotice('Format de set non reconnu');
+        showTemporaryNotice('Unrecognized set format');
         return;
       }
       setStrips(normalized.strips);
@@ -1239,9 +1238,9 @@ export default function App() {
         setPlayerTargetStripId(normalized.playerTargetStripId);
         engineRef.current?.setPlayerTarget(normalized.playerTargetStripId);
       }
-      showTemporaryNotice(`Set chargé : ${file.name}`);
+      showTemporaryNotice(`Set loaded: ${file.name}`);
     } catch {
-      showTemporaryNotice('Erreur de lecture du fichier set');
+      showTemporaryNotice('Failed to read set file');
     }
   };
 
@@ -1260,9 +1259,9 @@ export default function App() {
       setEngineRunning(true);
       setPlayerStatus(status);
       setShowPlayerBar(true);
-      showTemporaryNotice(`Piste chargée : ${file.name}`);
+      showTemporaryNotice(`Track loaded: ${file.name}`);
     } catch {
-      showTemporaryNotice('Impossible de décoder le fichier audio');
+      showTemporaryNotice('Unable to decode audio file');
     }
   };
 
@@ -1323,20 +1322,7 @@ export default function App() {
   };
 
   const handleDownloadRustZip = () => {
-    const blob = buildZipArchive(
-      RUST_PROJECT_FILES.map((f) => ({
-        path: `umc1820-studio-mixer/${f.path}`,
-        content: f.content,
-      }))
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'umc1820-studio-mixer-rust.zip';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    void downloadRustProjectZip();
   };
 
   const anySoloActive = useMemo(
@@ -1483,7 +1469,7 @@ export default function App() {
           UMC1820 Studio Mixer
         </a>
 
-        <nav className="flex items-center gap-6 text-sm font-medium" aria-label="Navigation principale">
+        <nav className="flex items-center gap-6 text-sm font-medium" aria-label="Main navigation">
           <button
             type="button"
             onClick={() => setActiveTab('console')}
@@ -1493,7 +1479,7 @@ export default function App() {
                 : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text-main)]'
             }`}
           >
-            Console de mixage
+            Mixing Console
           </button>
           <button
             type="button"
@@ -1504,7 +1490,7 @@ export default function App() {
                 : 'text-slate-400 border-transparent hover:text-slate-200'
             }`}
           >
-            Matrice Aux &amp; CoreAudio
+            Aux Matrix &amp; CoreAudio
           </button>
           <button
             type="button"
@@ -1515,7 +1501,7 @@ export default function App() {
                 : 'text-slate-400 border-transparent hover:text-slate-200'
             }`}
           >
-            <span>Télécommande iPad</span>
+            <span>iPad Remote</span>
             {wsStatus === 'connected' && (
               <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
             )}
@@ -1529,7 +1515,7 @@ export default function App() {
                 : 'text-slate-400 border-transparent hover:text-slate-200'
             }`}
           >
-            Code Rust (egui)
+            Rust Code (egui)
           </button>
         </nav>
 
@@ -1545,18 +1531,18 @@ export default function App() {
             className="flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold bg-amber-400 text-slate-950 rounded hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Télécharger Rust (.zip)
+            Download Rust (.zip)
           </button>
         </div>
       </header>
 
-      {/* Clean Menu Bar (Fichier, Audio, MIDI, Affichage, À propos + essential quick controls) */}
+      {/* Clean Menu Bar (File, Audio, MIDI, View, About + essential quick controls) */}
       <div
         ref={menuBarRef}
         className="relative z-30 flex items-center justify-between gap-4 px-6 py-2 border-b border-[var(--border-main)] bg-[var(--bg-menubar)]"
       >
         <div className="flex items-center gap-1.5 flex-wrap">
-          {/* Menu Fichier */}
+          {/* File Menu */}
           <div className="relative">
             <button
               type="button"
@@ -1568,7 +1554,7 @@ export default function App() {
                   : 'bg-[var(--bg-control)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-slate-500'
               }`}
             >
-              <span>Fichier</span>
+              <span>File</span>
               <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
             </button>
             {openMenu === 'fichier' && (
@@ -1582,7 +1568,7 @@ export default function App() {
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-[#1E2636] cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>Sauver Set (.umcset.json)</span>
+                  <span>Save Set (.umcset.json)</span>
                 </button>
                 <button
                   type="button"
@@ -1593,7 +1579,7 @@ export default function App() {
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-[#1E2636] cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>Charger un Set...</span>
+                  <span>Load Set...</span>
                 </button>
                 <div className="my-1 border-t border-[#232936]" />
                 <button
@@ -1605,7 +1591,7 @@ export default function App() {
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-[#1E2636] cursor-pointer"
                 >
                   <Music className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Ouvrir audio MP3 / WAV...</span>
+                  <span>Open Audio MP3 / WAV...</span>
                 </button>
                 <div className="my-1 border-t border-[#232936]" />
                 <button
@@ -1618,18 +1604,18 @@ export default function App() {
                     setInputOrder([...DEFAULT_INPUT_ORDER]);
                     setInputBank('all');
                     setFrameBoxSize({ width: null, height: null });
-                    showTemporaryNotice('Console réinitialisée');
+                    showTemporaryNotice('Console reset');
                   }}
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-slate-300 hover:bg-[#1E2636] hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>Réinitialiser la console</span>
+                  <span>Reset Console</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Menu Audio */}
+          {/* Audio Menu */}
           <div className="relative">
             <button
               type="button"
@@ -1647,7 +1633,7 @@ export default function App() {
             {openMenu === 'audio' && (
               <div className="absolute left-0 top-full mt-1 w-72 rounded-md border border-[#2D3545] bg-[#141923] shadow-xl py-1.5 z-50 text-xs max-h-[75vh] overflow-y-auto">
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Carte son
+                  Audio Interface
                 </div>
                 {Object.entries(HARDWARE_PROFILES).map(([id, prof]) => {
                   const selected = hardwareProfile === id;
@@ -1668,7 +1654,7 @@ export default function App() {
                 })}
                 <div className="my-1 border-t border-[#232936]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Pilote OS
+                  OS Driver
                 </div>
                 {(
                   [
@@ -1693,7 +1679,7 @@ export default function App() {
                 ))}
                 <div className="my-1 border-t border-[#232936]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Latence / Buffer carte son
+                  Audio Interface Latency / Buffer
                 </div>
                 <div className="grid grid-cols-2 gap-1 px-2.5 py-1">
                   {BUFFER_LATENCY_PRESETS.map((frames) => {
@@ -1730,8 +1716,8 @@ export default function App() {
                   <Split className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {anyInputMono
-                      ? `Entrées (${activeInputStrips.length} actifs → 8 Stéréo)`
-                      : 'Entrées : 8 Stéréo → 16 Mono'}
+                      ? `Inputs (${activeInputStrips.length} active → 8 Stereo)`
+                      : 'Inputs: 8 Stereo → 16 Mono'}
                   </span>
                 </button>
                 <button
@@ -1745,15 +1731,15 @@ export default function App() {
                   <Split className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {anyAuxMono
-                      ? `Aux (${visibleAuxStrips.length} actifs → 4 Stéréo)`
-                      : 'Aux : 4 Stéréo → 8 Mono'}
+                      ? `Aux (${visibleAuxStrips.length} active → 4 Stereo)`
+                      : 'Aux: 4 Stereo → 8 Mono'}
                   </span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Menu MIDI */}
+          {/* MIDI Menu */}
           <div className="relative">
             <button
               type="button"
@@ -1780,7 +1766,7 @@ export default function App() {
                   onClick={() => setMidiEnabled((v) => !v)}
                   className="w-full flex items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-[#1E2636] cursor-pointer"
                 >
-                  <span>Activer l&apos;écoute MIDI</span>
+                  <span>Enable MIDI Listening</span>
                   <span
                     className={`font-mono text-[10px] ${
                       midiEnabled ? 'text-emerald-400' : 'text-slate-500'
@@ -1793,16 +1779,16 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     void refreshMidiPorts();
-                    showTemporaryNotice('Ports MIDI rescannés');
+                    showTemporaryNotice('MIDI ports rescanned');
                   }}
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-[#1E2636] cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Rescanner les ports MIDI</span>
+                  <span>Rescan MIDI Ports</span>
                 </button>
                 <div className="my-1 border-t border-[#232936]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Assigner à toutes les pistes d&apos;entrée
+                  Assign to all input strips
                 </div>
                 <button
                   type="button"
@@ -1812,7 +1798,7 @@ export default function App() {
                   }}
                   className="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-[#1E2636] cursor-pointer"
                 >
-                  Tous les appareils
+                  All Devices
                 </button>
                 <button
                   type="button"
@@ -1822,7 +1808,7 @@ export default function App() {
                   }}
                   className="w-full px-3 py-1.5 text-left text-slate-300 hover:bg-[#1E2636] cursor-pointer"
                 >
-                  Aucun (Couper MIDI)
+                  None (Mute MIDI)
                 </button>
                 {effectiveMidiPorts.map((port) => (
                   <button
@@ -1839,13 +1825,13 @@ export default function App() {
                 ))}
                 <div className="my-1 border-t border-[#232936]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Appareils MIDI détectés
+                  Detected MIDI Devices
                 </div>
                 {effectiveMidiPorts.length === 0 ? (
                   <div className="px-3 py-1.5 text-[11px] text-slate-500">
                     {midiSupported
-                      ? 'Aucun appareil MIDI connecté'
-                      : 'Web MIDI indisponible dans ce navigateur (actif sur Mac Rust)'}
+                      ? 'No MIDI devices connected'
+                      : 'Web MIDI unavailable in this browser (active in Mac Rust app)'}
                   </div>
                 ) : (
                   effectiveMidiPorts.map((port) => (
@@ -1858,13 +1844,13 @@ export default function App() {
                   ))
                 )}
                 <div className="mt-1 border-t border-[#232936] px-3 pt-1.5 pb-0.5 text-[10px] text-slate-400">
-                  Chaque piste d&apos;entrée choisit son appareil MIDI en haut de tranche (aucun sur Aux / Master).
+                  Each input strip chooses its MIDI device at the top of the strip (none on Aux / Master).
                 </div>
               </div>
             )}
           </div>
 
-          {/* Menu Affichage */}
+          {/* View Menu */}
           <div className="relative">
             <button
               type="button"
@@ -1876,13 +1862,13 @@ export default function App() {
                   : 'bg-[var(--bg-control)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-slate-500'
               }`}
             >
-              <span>Affichage</span>
+              <span>View</span>
               <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
             </button>
             {openMenu === 'affichage' && (
               <div className="absolute left-0 top-full mt-1 w-68 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl py-1.5 z-50 text-xs max-h-[75vh] overflow-y-auto">
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Thème (sombre → clair)
+                  Theme (Dark → Light)
                 </div>
                 {UI_THEMES.map((t) => (
                   <button
@@ -1907,12 +1893,12 @@ export default function App() {
                 ))}
                 <div className="my-1 border-t border-[var(--border-main)]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Vue des tranches
+                  Strip View
                 </div>
                 {(
                   [
-                    ['all', `Toutes (${totalVisibleCount})`],
-                    ['inputs', `Entrées uniquement (${visibleInputStrips.length})`],
+                    ['all', `All (${totalVisibleCount})`],
+                    ['inputs', `Inputs Only (${visibleInputStrips.length})`],
                     ['buses', `Aux & Master (${visibleAuxStrips.length + 1})`],
                   ] as [StripViewFilter, string][]
                 ).map(([val, label]) => (
@@ -1931,13 +1917,13 @@ export default function App() {
                 ))}
                 <div className="my-1 border-t border-[var(--border-main)]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Banque d&apos;entrées
+                  Input Bank
                 </div>
                 {(
                   [
-                    ['b1', 'Banque IN 1–8'],
-                    ['b2', 'Banque IN 9–16'],
-                    ['all', `Toutes 1–16 (${activeInputStrips.length})`],
+                    ['b1', 'Bank IN 1–8'],
+                    ['b2', 'Bank IN 9–16'],
+                    ['all', `All 1–16 (${activeInputStrips.length})`],
                   ] as [InputBankFilter, string][]
                 ).map(([bank, label]) => (
                   <button
@@ -1955,15 +1941,15 @@ export default function App() {
                 ))}
                 <div className="my-1 border-t border-[var(--border-main)]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Taille de l&apos;interface
+                  Interface Scale
                 </div>
                 {(
                   [
-                    ['auto', `Auto fenêtre (${Math.round(autoScale * 100)}%)`],
-                    [1, 'Taille 100%'],
+                    ['auto', `Auto Window (${Math.round(autoScale * 100)}%)`],
+                    [1, 'Scale 100%'],
                     [0.88, 'Compact 88%'],
-                    [0.76, 'Petit écran 76%'],
-                    [0.55, 'Très compact 55%'],
+                    [0.76, 'Small Screen 76%'],
+                    [0.55, 'Very Compact 55%'],
                   ] as ['auto' | number, string][]
                 ).map(([mode, label]) => (
                   <button
@@ -1988,14 +1974,14 @@ export default function App() {
                   }}
                   className="w-full flex items-center justify-between px-3 py-1.5 text-left text-[var(--text-main)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
-                  <span>Afficher lecteur MP3/WAV</span>
+                  <span>Show MP3/WAV Player</span>
                   {showPlayerBar && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                 </button>
               </div>
             )}
           </div>
 
-          {/* Menu À propos */}
+          {/* About Menu */}
           <div className="relative">
             <button
               type="button"
@@ -2007,7 +1993,7 @@ export default function App() {
                   : 'bg-[var(--bg-control)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-slate-500'
               }`}
             >
-              <span>À propos</span>
+              <span>About</span>
               <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
             </button>
             {openMenu === 'apropos' && (
@@ -2016,11 +2002,11 @@ export default function App() {
                   UMC1820 Studio Mixer
                 </div>
                 <div className="text-amber-400 font-semibold mt-1">
-                  imaginé par Kapi
+                  Created by Kapi
                 </div>
                 <div className="my-2 border-t border-[var(--border-main)]" />
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  Console audio temps réel macOS CoreAudio &amp; Linux ALSA/JACK · AU / VST3 / VST2 · Télécommande iPad WebSocket &amp; OSC.
+                  Real-time audio console for macOS CoreAudio &amp; Linux ALSA/JACK · AU / VST3 / VST2 · iPad WebSocket &amp; OSC remote.
                 </p>
               </div>
             )}
@@ -2040,12 +2026,12 @@ export default function App() {
             {engineRunning ? (
               <>
                 <Square className="w-3 h-3 fill-current" />
-                Arrêter Web Audio
+                Stop Web Audio
               </>
             ) : (
               <>
                 <Play className="w-3 h-3 fill-current" />
-                Activer Web Audio
+                Start Web Audio
               </>
             )}
           </button>
@@ -2062,7 +2048,7 @@ export default function App() {
               }}
               className="px-2.5 py-1 text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/40 rounded hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
             >
-              Désactiver Solo
+              Clear Solo
             </button>
           )}
           {activeTab === 'console' && (
@@ -2074,13 +2060,13 @@ export default function App() {
                   ? 'bg-[#1A202C] text-slate-200 border-[#2D3545] hover:border-amber-400'
                   : 'bg-amber-500/20 text-amber-300 border-amber-500/50 hover:bg-amber-500/30'
               }`}
-              title="Basculer entre Banque IN 1–8, Banque IN 9–16 ou Toutes"
+              title="Switch between Bank IN 1–8, Bank IN 9–16, or All"
             >
               {inputBank === 'b1'
-                ? 'Banque IN : 1–8'
+                ? 'IN Bank: 1–8'
                 : inputBank === 'b2'
-                  ? 'Banque IN : 9–16'
-                  : `Banque IN : 1–16 (${activeInputStrips.length})`}
+                  ? 'IN Bank: 9–16'
+                  : `IN Bank: 1–16 (${activeInputStrips.length})`}
             </button>
           )}
           <span className="text-xs text-slate-400 font-mono tabular-nums hidden md:inline whitespace-nowrap">
@@ -2089,13 +2075,13 @@ export default function App() {
         </div>
       </div>
 
-      {/* MP3 / WAV Audio Player Bar (toggleable from Affichage menu) */}
+      {/* MP3 / WAV Audio Player Bar (toggleable from View menu) */}
       {showPlayerBar && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-2 border-b border-[var(--border-main)] bg-[var(--bg-player)]">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
             <Music className="w-3.5 h-3.5 text-amber-400" />
-            <span>Lecteur Audio</span>
+            <span>Audio Player</span>
           </div>
 
           <button
@@ -2103,18 +2089,18 @@ export default function App() {
             onClick={() => audioFileInputRef.current?.click()}
             className="px-2.5 py-1 text-xs font-medium bg-[#1A202C] text-slate-200 border border-[#2D3545] rounded hover:border-amber-400 cursor-pointer whitespace-nowrap"
           >
-            Ouvrir MP3 / WAV...
+            Open MP3 / WAV...
           </button>
 
           <span className="text-xs font-mono text-slate-300 max-w-[200px] truncate">
-            {playerStatus.title ?? 'Aucun fichier chargé'}
+            {playerStatus.title ?? 'No file loaded'}
           </span>
 
           <div className="flex items-center gap-1">
             <button
               type="button"
               disabled={!playerStatus.title}
-              aria-label="Lecture"
+              aria-label="Play"
               onClick={() => {
                 sendRemoteCmd({ type: 'player_play' });
                 if (!engineRef.current) return;
@@ -2126,7 +2112,7 @@ export default function App() {
                   ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                   : 'bg-[#1A202C] border-[#2D3545] text-slate-200 hover:border-emerald-400'
               }`}
-              title="Lecture"
+              title="Play"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
             </button>
@@ -2172,10 +2158,10 @@ export default function App() {
                   ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
                   : 'bg-[#1A202C] border-[#2D3545] text-slate-400 hover:text-slate-200'
               }`}
-              title="Lecture en boucle"
+              title="Loop playback"
             >
               <Repeat className="w-3 h-3" />
-              <span>Boucle</span>
+              <span>Loop</span>
             </button>
           </div>
         </div>
@@ -2188,7 +2174,7 @@ export default function App() {
             </span>
             <input
               type="range"
-              aria-label="Position lecture audio"
+              aria-label="Audio playback position"
               min={0}
               max={playerStatus.durationSecs > 0 ? playerStatus.durationSecs : 1}
               step={0.1}
@@ -2212,7 +2198,7 @@ export default function App() {
             <span className="text-[11px] text-slate-400">Vol</span>
             <input
               type="range"
-              aria-label="Volume lecteur audio"
+              aria-label="Audio player volume"
               min={0}
               max={1.5}
               step={0.01}
@@ -2231,7 +2217,7 @@ export default function App() {
           </div>
 
           <select
-            aria-label="Destination lecteur audio"
+            aria-label="Audio player destination"
             value={playerTargetStripId ?? 'master'}
             onChange={(e) => {
               const target = e.target.value === 'master' ? null : e.target.value;
@@ -2242,10 +2228,10 @@ export default function App() {
             }}
             className="bg-[#0B0E14] border border-[#232936] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
           >
-            <option value="master">Sortie : Master Direct</option>
+            <option value="master">Output: Master Direct</option>
             {activeInputStrips.map((st) => (
               <option key={`pl-${st.id}`} value={st.id}>
-                Vers Tranche {st.index + 1} ({st.name})
+                To Strip {st.index + 1} ({st.name})
               </option>
             ))}
           </select>
@@ -2274,7 +2260,7 @@ export default function App() {
                 {stripView !== 'buses' && (
                   <div className="flex flex-col gap-2">
                     <div className="text-xs font-medium text-[var(--text-muted)] px-1">
-                      Entrées ({visibleInputStrips.length} affichées · {activeInputStrips.length} actives / {activeHwCaps.in} IN HW)
+                      Inputs ({visibleInputStrips.length} shown · {activeInputStrips.length} active / {activeHwCaps.in} HW IN)
                     </div>
                     <div className="flex gap-2">
                       {visibleInputStrips.map((strip) => {
@@ -2312,7 +2298,7 @@ export default function App() {
                 {stripView !== 'inputs' && (
                   <div className="flex flex-col gap-2">
                     <div className="text-xs font-medium text-sky-400 px-1">
-                      Sorties Aux ({visibleAuxStrips.length} bus actifs · Stéréo / Mono)
+                      Aux Outputs ({visibleAuxStrips.length} active buses · Stereo / Mono)
                     </div>
                     <div className="flex gap-2">
                       {visibleAuxStrips.map((strip) => (
@@ -2339,11 +2325,11 @@ export default function App() {
                   <div className="w-px bg-[#232936] mx-1 self-stretch" />
                 )}
 
-                {/* 1 Master Strip (Sans Gain et Sans Solo) */}
+                {/* 1 Master Strip (No Gain and No Solo) */}
                 {stripView !== 'inputs' && masterStrip && (
                   <div className="flex flex-col gap-2">
                     <div className="text-xs font-medium text-amber-400 px-1">
-                      Tranche Master
+                      Master Strip
                     </div>
                     <ChannelStrip
                       strip={masterStrip}
@@ -2364,10 +2350,10 @@ export default function App() {
               {/* Corner Drag Resize Handle (Window-style gadget + double-click reset) */}
               <div
                 role="separator"
-                aria-label="Poignée de redimensionnement de l'interface"
+                aria-label="Interface resize handle"
                 onPointerDown={handleStartCornerResize}
                 onDoubleClick={() => setFrameBoxSize({ width: null, height: null })}
-                title="Glisser pour redimensionner la console (double-clic pour réinitialiser)"
+                title="Drag to resize console (double-click to reset)"
                 className="sticky bottom-0 left-full -mr-1.5 -mb-4 ml-auto w-5 h-5 flex items-end justify-end cursor-nwse-resize text-slate-400 hover:text-amber-300 select-none z-20"
               >
                 <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-none stroke-current" strokeWidth="1.6">

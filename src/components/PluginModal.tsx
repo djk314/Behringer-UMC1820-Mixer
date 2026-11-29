@@ -27,20 +27,20 @@ interface ParamMeta {
 }
 
 const PARAM_METADATA: Record<string, ParamMeta> = {
-  threshold: { label: 'Seuil (Threshold)', min: -40, max: 0, step: 0.5, unit: 'dB' },
+  threshold: { label: 'Threshold', min: -40, max: 0, step: 0.5, unit: 'dB' },
   ratio: { label: 'Ratio', min: 1, max: 20, step: 0.5, unit: ':1' },
-  attackMs: { label: 'Attaque', min: 1, max: 100, step: 1, unit: 'ms' },
-  releaseMs: { label: 'Relâchement', min: 20, max: 500, step: 5, unit: 'ms' },
+  attackMs: { label: 'Attack', min: 1, max: 100, step: 1, unit: 'ms' },
+  releaseMs: { label: 'Release', min: 20, max: 500, step: 5, unit: 'ms' },
   drive: { label: 'Drive', min: 1, max: 100, step: 1, unit: '%' },
-  mix: { label: 'Mix Dry/Wet', min: 0, max: 100, step: 1, unit: '%' },
-  freq: { label: 'Fréquence coupure', min: 20, max: 400, step: 5, unit: 'Hz' },
-  q: { label: 'Résonance Q', min: 0.4, max: 4, step: 0.1, unit: '' },
-  rate: { label: 'Vitesse LFO', min: 0.2, max: 6, step: 0.1, unit: 'Hz' },
-  depth: { label: 'Profondeur', min: 0, max: 100, step: 1, unit: '%' },
-  timeMs: { label: 'Temps Delay', min: 40, max: 900, step: 10, unit: 'ms' },
+  mix: { label: 'Dry/Wet Mix', min: 0, max: 100, step: 1, unit: '%' },
+  freq: { label: 'Cutoff Frequency', min: 20, max: 400, step: 5, unit: 'Hz' },
+  q: { label: 'Q Resonance', min: 0.4, max: 4, step: 0.1, unit: '' },
+  rate: { label: 'LFO Rate', min: 0.2, max: 6, step: 0.1, unit: 'Hz' },
+  depth: { label: 'Depth', min: 0, max: 100, step: 1, unit: '%' },
+  timeMs: { label: 'Delay Time', min: 40, max: 900, step: 10, unit: 'ms' },
   feedback: { label: 'Feedback', min: 0, max: 80, step: 1, unit: '%' },
   decay: { label: 'Decay', min: 10, max: 100, step: 1, unit: '%' },
-  ceiling: { label: 'Plafond', min: -6, max: 0, step: 0.1, unit: 'dB' },
+  ceiling: { label: 'Ceiling', min: -6, max: 0, step: 0.1, unit: 'dB' },
 };
 
 function resolveParamMeta(key: string, currentValue: number): ParamMeta {
@@ -116,7 +116,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Gestionnaire d'inserts VST2 / VST3 / AU"
+      aria-label="VST2 / VST3 / AU Insert Manager"
     >
       <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#131720] border border-[#2D3545] rounded-lg shadow-2xl overflow-hidden">
         {/* Header */}
@@ -130,7 +130,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer"
+            aria-label="Close"
             className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1E2533] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -143,7 +143,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
           <div className="p-4 flex flex-col gap-3 min-h-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs font-medium text-slate-300">
-                Catalogue VST2 / VST3 / AU
+                VST2 / VST3 / AU Catalog
               </span>
               <div className="flex items-center gap-1 bg-[#0B0E14] p-0.5 rounded border border-[#232936]">
                 {(['ALL', 'AU', 'VST3', 'VST2'] as const).map((fmt) => (
@@ -157,7 +157,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {fmt === 'ALL' ? 'Tous' : fmt}
+                    {fmt === 'ALL' ? 'All' : fmt}
                   </button>
                 ))}
               </div>
@@ -169,8 +169,8 @@ export const PluginModal: React.FC<PluginModalProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Rechercher un plugin..."
-                aria-label="Rechercher un plugin"
+                placeholder="Search plugins..."
+                aria-label="Search plugins"
                 className="w-full bg-[#0B0E14] border border-[#232936] rounded pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
               />
             </div>
@@ -178,7 +178,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
             <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto pr-1">
               {filteredCatalog.length === 0 ? (
                 <div className="text-xs text-slate-500 py-6 text-center">
-                  Aucun plugin ne correspond à la recherche.
+                  No plugins match your search.
                 </div>
               ) : (
                 filteredCatalog.map((plugin) => {
@@ -254,7 +254,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
                             ? 'bg-[#1A202C] border-[#2D3545] text-slate-400 hover:text-slate-200'
                             : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                         }`}
-                        title={slot.bypassed ? 'Activer le plugin' : 'Mettre en bypass'}
+                        title={slot.bypassed ? 'Enable plugin' : 'Bypass plugin'}
                       >
                         <Power className="w-3 h-3" />
                         {slot.bypassed ? 'Off' : 'On'}
@@ -264,27 +264,27 @@ export const PluginModal: React.FC<PluginModalProps> = ({
                       type="button"
                       onClick={() => onSelectPlugin(strip.id, slotIndex, null)}
                       className="flex items-center gap-1 px-2 py-1 text-[11px] text-red-400 hover:bg-red-500/10 border border-red-500/30 rounded cursor-pointer"
-                      title="Retirer le plugin de cet emplacement"
+                      title="Remove plugin from this slot"
                     >
                       <Trash2 className="w-3 h-3" />
-                      Retirer
+                      Remove
                     </button>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-[#232936]">
                   <span className="text-[11px] font-medium text-slate-300">
-                    Paramètres du plugin ({paramEntries.length})
+                    Plugin Parameters ({paramEntries.length})
                   </span>
                   {paramEntries.length > 0 && (
                     <button
                       type="button"
                       onClick={handleReset}
                       className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
-                      title="Réinitialiser les paramètres par défaut"
+                      title="Reset parameters to defaults"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      Défaut
+                      Default
                     </button>
                   )}
                 </div>
@@ -296,7 +296,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
                 >
                   {paramEntries.length === 0 ? (
                     <p className="text-xs text-slate-500 py-4 text-center">
-                      Ce plugin ne expose aucun paramètre configurable.
+                      This plugin exposes no configurable parameters.
                     </p>
                   ) : (
                     paramEntries.map(([key, val]) => {
@@ -349,10 +349,10 @@ export const PluginModal: React.FC<PluginModalProps> = ({
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4">
                 <p className="text-xs text-slate-300 font-medium">
-                  Emplacement vide ({slotIndex + 1}/{MAX_INSERTS_PER_STRIP})
+                  Empty Slot ({slotIndex + 1}/{MAX_INSERTS_PER_STRIP})
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Sélectionnez un plugin AU, VST3 ou VST2 dans la colonne de gauche pour l'insérer et régler ses paramètres sur {strip.name}.
+                  Select an AU, VST3, or VST2 plugin on the left to insert it and adjust its parameters on {strip.name}.
                 </p>
               </div>
             )}
@@ -363,7 +363,7 @@ export const PluginModal: React.FC<PluginModalProps> = ({
                 onClick={onClose}
                 className="px-4 py-1.5 text-xs font-medium bg-slate-100 text-slate-900 rounded hover:bg-white cursor-pointer"
               >
-                Fermer
+                Close
               </button>
             </div>
           </div>

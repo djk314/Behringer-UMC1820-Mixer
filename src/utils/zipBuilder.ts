@@ -22,7 +22,8 @@ function crc32(bytes: Uint8Array): number {
 
 export interface ZipEntryInput {
   path: string;
-  content: string;
+  content: string | Uint8Array;
+  executable?: boolean;
 }
 
 export function buildZipArchive(entries: ZipEntryInput[]): Blob {
@@ -33,9 +34,12 @@ export function buildZipArchive(entries: ZipEntryInput[]): Blob {
 
   for (const entry of entries) {
     const nameBytes = encoder.encode(entry.path);
-    const dataBytes = encoder.encode(entry.content);
+    const dataBytes =
+      typeof entry.content === 'string' ? encoder.encode(entry.content) : entry.content;
     const crc = crc32(dataBytes);
     const size = dataBytes.length;
+    const versionMadeBy = entry.executable ? (3 << 8) | 20 : 20;
+    const externalAttrs = entry.executable ? (0o100755 << 16) >>> 0 : 0;
 
     // Local file header (30 bytes + name)
     const localHeader = new Uint8Array(30 + nameBytes.length);
@@ -59,7 +63,7 @@ export function buildZipArchive(entries: ZipEntryInput[]): Blob {
     const centralHeader = new Uint8Array(46 + nameBytes.length);
     const cv = new DataView(centralHeader.buffer);
     cv.setUint32(0, 0x02014b50, true); // Signature
-    cv.setUint16(4, 20, true);         // Version made by
+    cv.setUint16(4, versionMadeBy, true); // Version made by
     cv.setUint16(6, 20, true);         // Version needed
     cv.setUint16(8, 0x0800, true);     // UTF-8 flag
     cv.setUint16(10, 0, true);         // Compression method: store
@@ -73,7 +77,7 @@ export function buildZipArchive(entries: ZipEntryInput[]): Blob {
     cv.setUint16(32, 0, true);
     cv.setUint16(34, 0, true);
     cv.setUint16(36, 0, true);
-    cv.setUint32(38, 0, true);
+    cv.setUint32(38, externalAttrs, true);
     cv.setUint32(42, offset, true);    // Relative offset of local header
     centralHeader.set(nameBytes, 46);
 

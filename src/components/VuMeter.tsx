@@ -21,7 +21,7 @@ export const VuMeter: React.FC<VuMeterProps> = ({ level, height = 148 }) => {
     <div
       key={side}
       className="flex flex-col-reverse justify-between w-2 h-full"
-      aria-label={`VU-mètre ${side}`}
+      aria-label={`VU meter ${side}`}
     >
       {Array.from({ length: SEGMENTS }).map((_, idx) => {
         const isLit = idx < activeCount;

@@ -101,7 +101,7 @@ impl MidiInputManager {
             let mut midi_in = match MidiInput::new("umc1820-studio-mixer") {
                 Ok(m) => m,
                 Err(e) => {
-                    self.last_error = Some(format!("Init MIDI impossible: {e}"));
+                    self.last_error = Some(format!("MIDI init failed: {e}"));
                     continue;
                 }
             };
@@ -141,7 +141,7 @@ impl MidiInputManager {
             ) {
                 Ok(conn) => self.connections.push(conn),
                 Err(e) => {
-                    self.last_error = Some(format!("Port MIDI {port_name}: {e}"));
+                    self.last_error = Some(format!("MIDI port {port_name}: {e}"));
                 }
             }
         }

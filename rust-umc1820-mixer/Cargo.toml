@@ -2,7 +2,7 @@
 name = "umc1820-studio-mixer"
 version = "0.1.0"
 edition = "2021"
-description = "Console de mixage 8+4+Master pour Behringer UMC1820 via CoreAudio/ALSA avec inserts VST2/VST3/AU (max 5/tranche)"
+description = "8+4+Master studio mixing console for Behringer UMC1820 via CoreAudio/ALSA with VST2/VST3/AU inserts (max 5/strip)"
 
 [dependencies]
 eframe = "0.29"
@@ -20,7 +20,7 @@ eframe = { version = "0.29", features = ["wgpu"] }
 coreaudio-sys = { version = "0.2", features = ["audio_toolbox", "audio_unit", "core_audio"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Sur Linux, cpal utilise ALSA par défaut ; décommenter la feature jack si souhaité :
+# On Linux, cpal uses ALSA by default; uncomment the jack feature if desired:
 # cpal = { version = "0.15", features = ["jack"] }
 libc = "0.2"
 

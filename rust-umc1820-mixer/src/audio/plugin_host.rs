@@ -383,7 +383,7 @@ impl Vst3ModuleHandle {
                     if !cf_bundle.is_null() {
                         CFRelease(cf_bundle);
                     }
-                    return Err("Échec bundleEntry() sur le bundle VST3 macOS".into());
+                    return Err("bundleEntry() failed on macOS VST3 bundle".into());
                 }
             }
             Ok(Self::MacOs { lib, cf_bundle })
@@ -393,17 +393,17 @@ impl Vst3ModuleHandle {
         {
             let _ = bundle_path;
             let c_path = std::ffi::CString::new(binary_path.to_string_lossy().as_bytes())
-                .map_err(|_| "Chemin binaire VST3 invalide".to_string())?;
+                .map_err(|_| "Invalid VST3 binary path".to_string())?;
             let raw_handle = libc::dlopen(c_path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
             if raw_handle.is_null() {
-                return Err(format!("dlopen impossible sur {}", binary_path.display()));
+                return Err(format!("dlopen failed on {}", binary_path.display()));
             }
             let sym_entry = libc::dlsym(raw_handle, b"ModuleEntry\0".as_ptr() as *const std::ffi::c_char);
             if !sym_entry.is_null() {
                 let entry: unsafe extern "C" fn(*mut c_void) -> bool = std::mem::transmute(sym_entry);
                 if !entry(raw_handle) {
                     libc::dlclose(raw_handle);
-                    return Err("Échec ModuleEntry() sur le plugin VST3 Linux".into());
+                    return Err("ModuleEntry() failed on Linux VST3 plugin".into());
                 }
             }
             Ok(Self::Linux { raw_handle })
@@ -417,10 +417,10 @@ impl Vst3ModuleHandle {
             Self::MacOs { lib, .. } => {
                 let sym: libloading::Symbol<GetPluginFactoryFn> = lib
                     .get(b"GetPluginFactory")
-                    .map_err(|e| format!("Symbole GetPluginFactory absent: {e}"))?;
+                    .map_err(|e| format!("Missing GetPluginFactory symbol: {e}"))?;
                 let factory = sym();
                 if factory.is_null() {
-                    Err("GetPluginFactory() a retourné un pointeur nul".into())
+                    Err("GetPluginFactory() returned null pointer".into())
                 } else {
                     Ok(factory)
                 }
@@ -429,12 +429,12 @@ impl Vst3ModuleHandle {
             Self::Linux { raw_handle } => {
                 let sym = libc::dlsym(*raw_handle, b"GetPluginFactory\0".as_ptr() as *const std::ffi::c_char);
                 if sym.is_null() {
-                    return Err("Symbole GetPluginFactory absent".into());
+                    return Err("Missing GetPluginFactory symbol".into());
                 }
                 let f: GetPluginFactoryFn = std::mem::transmute(sym);
                 let factory = f();
                 if factory.is_null() {
-                    Err("GetPluginFactory() a retourné un pointeur nul".into())
+                    Err("GetPluginFactory() returned null pointer".into())
                 } else {
                     Ok(factory)
                 }
@@ -534,7 +534,7 @@ impl Vst3PluginInstance {
             let Some(cid) = audio_cid else {
                 ((*(*factory).vtbl).base.release)(factory as *mut c_void);
                 module.exit_hook();
-                return Err("Aucune classe 'Audio Module Class' dans le plugin VST3".into());
+                return Err("No 'Audio Module Class' found in VST3 plugin".into());
             };
 
             let mut comp_void: *mut c_void = std::ptr::null_mut();
@@ -547,7 +547,7 @@ impl Vst3PluginInstance {
             if res != K_RESULT_OK || comp_void.is_null() {
                 ((*(*factory).vtbl).base.release)(factory as *mut c_void);
                 module.exit_hook();
-                return Err("Échec createInstance(IComponent) sur ce VST3".into());
+                return Err("createInstance(IComponent) failed on this VST3".into());
             }
             let comp = comp_void as *mut ComObj<IComponentVtbl>;
             let init_res = ((*(*comp).vtbl).initialize)(comp as *mut c_void, host_app as *mut c_void);
@@ -555,7 +555,7 @@ impl Vst3PluginInstance {
                 ((*(*comp).vtbl).base.release)(comp as *mut c_void);
                 ((*(*factory).vtbl).base.release)(factory as *mut c_void);
                 module.exit_hook();
-                return Err(format!("IComponent::initialize a échoué (code {init_res})"));
+                return Err(format!("IComponent::initialize failed (code {init_res})"));
             }
 
             let mut proc_void: *mut c_void = std::ptr::null_mut();
@@ -569,7 +569,7 @@ impl Vst3PluginInstance {
                 ((*(*comp).vtbl).base.release)(comp as *mut c_void);
                 ((*(*factory).vtbl).base.release)(factory as *mut c_void);
                 module.exit_hook();
-                return Err("IAudioProcessor indisponible sur ce VST3".into());
+                return Err("IAudioProcessor unavailable on this VST3".into());
             }
             let proc = proc_void as *mut ComObj<IAudioProcessorVtbl>;
 
@@ -1354,7 +1354,7 @@ impl Vst2PluginInstance {
         let binary_path = resolve_vst2_binary(path)?;
         unsafe {
             let lib = Library::new(&binary_path)
-                .map_err(|e| format!("Erreur chargement VST2 {}: {e}", binary_path.display()))?;
+                .map_err(|e| format!("Failed to load VST2 {}: {e}", binary_path.display()))?;
             let entry: Vst2MainFn = if let Ok(sym) = lib.get::<Vst2MainFn>(b"VSTPluginMain") {
                 *sym
             } else if let Ok(sym) = lib.get::<Vst2MainFn>(b"main_macho") {
@@ -1362,12 +1362,12 @@ impl Vst2PluginInstance {
             } else if let Ok(sym) = lib.get::<Vst2MainFn>(b"main") {
                 *sym
             } else {
-                return Err("Point d'entrée VSTPluginMain introuvable".into());
+                return Err("VSTPluginMain entry point not found".into());
             };
 
             let effect = entry(vst2_host_callback);
             if effect.is_null() || (*effect).magic != VST2_MAGIC {
-                return Err("AEffect VST2 invalide ou magic incorrect".into());
+                return Err("Invalid VST2 AEffect or mismatched magic".into());
             }
 
             if let Ok(mut guard) = vst2_states().lock() {
@@ -1816,7 +1816,7 @@ impl AudioUnitInstance {
         use coreaudio_sys::*;
         unsafe {
             let codes = desc.au_component_code.ok_or_else(|| {
-                format!("Code ComponentType/SubType manquant pour AudioUnit {}", desc.name)
+                format!("Missing ComponentType/SubType code for AudioUnit {}", desc.name)
             })?;
             let comp_desc = AudioComponentDescription {
                 componentType: codes[0],
@@ -1827,12 +1827,12 @@ impl AudioUnitInstance {
             };
             let comp = AudioComponentFindNext(std::ptr::null_mut(), &comp_desc);
             if comp.is_null() {
-                return Err(format!("AudioUnit {} introuvable via AudioComponentFindNext", desc.name));
+                return Err(format!("AudioUnit {} not found via AudioComponentFindNext", desc.name));
             }
             let mut unit: AudioComponentInstance = std::ptr::null_mut();
             let status = AudioComponentInstanceNew(comp, &mut unit);
             if status != 0 || unit.is_null() {
-                return Err(format!("Échec AudioComponentInstanceNew (OSStatus={status})"));
+                return Err(format!("AudioComponentInstanceNew failed (OSStatus={status})"));
             }
 
             let input_scratch = Box::into_raw(Box::new(AuInputScratch::default()));

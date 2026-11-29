@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -171,26 +171,26 @@
   <header class="topbar">
     <div class="brand">
       <span>UMC1820 Remote</span>
-      <span style="font-size:10px;color:#94a3b8;font-weight:400;">· imaginé par Kapi</span>
-      <span id="wsBadge" class="badge wait">Connexion...</span>
+      <span style="font-size:10px;color:#94a3b8;font-weight:400;">· Created by Kapi</span>
+      <span id="wsBadge" class="badge wait">Connecting...</span>
       <span id="hwInfo" class="badge" style="color:#94a3b8;">--</span>
     </div>
     <div class="controls">
-      <button id="viewAll" class="active-amber" onclick="setView('all')">Toutes</button>
+      <button id="viewAll" class="active-amber" onclick="setView('all')">All</button>
       <button id="viewBus" onclick="setView('buses')">Aux &amp; Master</button>
-      <button id="inBankBtn" style="display:none;" onclick="cycleInputBank()">Banque IN: Tout</button>
-      <button id="clearSoloBtn" style="display:none;" class="active-amber" onclick="sendCmd({type:'clear_all_solo'})">Off Solo</button>
-      <button id="playerToggleBtn" onclick="togglePlayerBar()">Lecteur</button>
+      <button id="inBankBtn" style="display:none;" onclick="cycleInputBank()">IN Bank: All</button>
+      <button id="clearSoloBtn" style="display:none;" class="active-amber" onclick="sendCmd({type:'clear_all_solo'})">Clear Solo</button>
+      <button id="playerToggleBtn" onclick="togglePlayerBar()">Player</button>
     </div>
   </header>
 
   <div id="playerBar" class="playerbar" style="display:none;">
     <strong style="color:#38bdf8;">MP3/WAV</strong>
-    <span id="plTitle" class="player-title">Aucun fichier</span>
+    <span id="plTitle" class="player-title">No file</span>
     <button onclick="sendCmd({type:'player_play'})">▶</button>
     <button onclick="sendCmd({type:'player_pause'})">⏸</button>
     <button onclick="sendCmd({type:'player_stop'})">⏹</button>
-    <button id="plLoopBtn" onclick="togglePlayerLoop()">Boucle</button>
+    <button id="plLoopBtn" onclick="togglePlayerLoop()">Loop</button>
     <span id="plTime" style="font-family:monospace;font-size:11px;">00:00 / 00:00</span>
     <input id="plSeek" class="player-seek" type="range" min="0" max="1" step="0.1" value="0" />
     <label style="font-size:11px;display:flex;align-items:center;gap:4px;">
@@ -206,7 +206,7 @@
   <div class="modal">
     <div class="modal-head">
       <span id="pmTitle">Plugin</span>
-      <button onclick="closePluginModal()">Fermer</button>
+      <button onclick="closePluginModal()">Close</button>
     </div>
     <div id="pmBody" class="modal-body"></div>
   </div>
@@ -242,7 +242,7 @@
     const showBank = currentView === 'all' && getVisibleInputIndices().length > 8;
     btn.style.display = showBank ? 'inline-block' : 'none';
     if (!showBank && inputBank !== 'all') inputBank = 'all';
-    btn.textContent = inputBank === 'b1' ? 'Banque IN: 1–8' : inputBank === 'b2' ? 'Banque IN: 9–16' : 'Banque IN: Tout';
+    btn.textContent = inputBank === 'b1' ? 'IN Bank: 1–8' : inputBank === 'b2' ? 'IN Bank: 9–16' : 'IN Bank: All';
     btn.className = inputBank === 'all' ? '' : 'active-amber';
   }
 
@@ -299,17 +299,17 @@
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.host}/ws`;
     const badge = document.getElementById('wsBadge');
-    badge.textContent = 'Connexion...';
+    badge.textContent = 'Connecting...';
     badge.className = 'badge wait';
 
     ws = new WebSocket(url);
     ws.onopen = () => {
-      badge.textContent = 'Connecté';
+      badge.textContent = 'Connected';
       badge.className = 'badge ok';
       sendCmd({ type: 'request_state' });
     };
     ws.onclose = () => {
-      badge.textContent = 'Déconnecté · Reconnexion';
+      badge.textContent = 'Disconnected · Reconnecting';
       badge.className = 'badge wait';
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(connectWS, 1500);
@@ -358,7 +358,7 @@
   function updatePlayerUI() {
     if (!state || !state.player) return;
     const p = state.player;
-    document.getElementById('plTitle').textContent = p.title || 'Aucun fichier';
+    document.getElementById('plTitle').textContent = p.title || 'No file';
     const loopBtn = document.getElementById('plLoopBtn');
     loopBtn.className = p.loop_enabled ? 'active-sky' : '';
     const seek = document.getElementById('plSeek');
@@ -375,7 +375,7 @@
     const inCount = state.strips ? state.strips.filter(s => s.kind === 'Input').length : 16;
     if (sel.options.length !== inCount + 1) {
       sel.innerHTML = `<option value="">Master Direct</option>` +
-        Array.from({length: inCount}, (_, i) => `<option value="${i}">Tranche ${i + 1}</option>`).join('');
+        Array.from({length: inCount}, (_, i) => `<option value="${i}">Strip ${i + 1}</option>`).join('');
     }
     sel.value = p.target === null || p.target === undefined ? '' : String(p.target);
   }
@@ -443,7 +443,7 @@
   }
 
   function formatOutputSub(r) {
-    if (!r || r === 'None') return 'Sortie Off';
+    if (!r || r === 'None') return 'Output Off';
     if (r === 'MasterBus') return 'Master';
     if (r.Mono !== undefined) return `Out ${r.Mono + 1}`;
     if (r.StereoPair !== undefined) return `Out ${r.StereoPair + 1}/${r.StereoPair + 2}`;
@@ -468,7 +468,7 @@
       const stripSub = isInput
         ? formatInputSub(st.input_route)
         : isAux
-          ? `${isAuxStereo ? 'AUX STÉRÉO' : 'AUX MONO'} · ${formatOutputSub(st.output_route)}`
+          ? `${isAuxStereo ? 'AUX STEREO' : 'AUX MONO'} · ${formatOutputSub(st.output_route)}`
           : `MASTER · ${formatOutputSub(st.output_route)}`;
 
       const topCtrlHtml = isInput
@@ -481,7 +481,7 @@
                  oninput="onGain(${idx}, Number(this.value))" />
              </div>
            </div>`
-        : `<div class="sec"><div class="strip-sub" style="padding:4px 0;">${isAux ? (isAuxStereo ? 'BUS AUX STÉRÉO' : 'BUS AUX MONO') : 'BUS PRINCIPAL'}</div></div>`;
+        : `<div class="sec"><div class="strip-sub" style="padding:4px 0;">${isAux ? (isAuxStereo ? 'STEREO AUX BUS' : 'MONO AUX BUS') : 'MAIN BUS'}</div></div>`;
 
       const activeInserts = st.inserts
         .map((ins, sl) => ({ ins, sl }))
@@ -492,7 +492,7 @@
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ins.plugin.name)}</span>
               <span style="color:${ins.bypassed ? '#64748b' : '#34d399'};font-family:monospace;">${ins.bypassed ? 'BYP' : 'ON'}</span>
             </div>`).join('')
-        : `<div class="strip-sub" style="padding:2px 0;">Aucun insert actif</div>`;
+        : `<div class="strip-sub" style="padding:2px 0;">No active inserts</div>`;
 
       const eqBandsTop = [
         { k: 'high', lbl: 'HI 10k', val: st.eq.high_db },
@@ -523,7 +523,7 @@
         }
         auxHtml = `
           <div class="sec">
-            <div class="sec-head"><span>ENVOIS AUX</span></div>
+            <div class="sec-head"><span>AUX SENDS</span></div>
             <div class="eq-grid">
               ${activeAux.map(x => {
                 const pct = Math.round((st.aux_sends[x.a] || 0) * 100);
@@ -552,9 +552,9 @@
         <section class="strip ${kindCls}">
           <div class="strip-head">
             <div class="strip-title-row">
-              ${isInput ? `<button class="strip-move-btn" ${canMoveLeft ? '' : 'disabled'} onclick="moveInputStrip(${idx}, -1)" title="Déplacer à gauche">◀</button>` : ''}
+              ${isInput ? `<button class="strip-move-btn" ${canMoveLeft ? '' : 'disabled'} onclick="moveInputStrip(${idx}, -1)" title="Move left">◀</button>` : ''}
               <input class="strip-name-input" type="text" maxlength="16" value="${esc(st.name)}" onchange="onStripName(${idx}, this.value)" />
-              ${isInput ? `<button class="strip-move-btn" ${canMoveRight ? '' : 'disabled'} onclick="moveInputStrip(${idx}, 1)" title="Déplacer à droite">▶</button>` : ''}
+              ${isInput ? `<button class="strip-move-btn" ${canMoveRight ? '' : 'disabled'} onclick="moveInputStrip(${idx}, 1)" title="Move right">▶</button>` : ''}
             </div>
             <div class="strip-sub">${esc(stripSub)}</div>
           </div>
@@ -565,7 +565,7 @@
           </div>
           <div class="sec">
             <div class="sec-head">
-              <span>EQ 5 BANDES</span>
+              <span>5-BAND EQ</span>
               <button style="padding:2px 6px;font-size:10px;" class="${st.eq.bypassed ? '' : 'active-sky'}"
                 onclick="sendCmd({type:'set_eq_bypass',strip:${idx},bypassed:${!st.eq.bypassed}})">
                 ${st.eq.bypassed ? 'OFF' : 'ON'}
@@ -720,7 +720,7 @@
     if (!slot || !slot.plugin) { closePluginModal(); return; }
     document.getElementById('pmTitle').textContent = `${st.name} · ${slot.plugin.name}`;
     const body = document.getElementById('pmBody');
-    const bypBtn = `<button class="${slot.bypassed ? '' : 'active-emerald'}" onclick="sendCmd({type:'bypass_insert',strip:${modalTarget.stripIdx},slot:${modalTarget.slotIdx},bypassed:${!slot.bypassed}})">${slot.bypassed ? 'Plugin Bypassé (Activer)' : 'Plugin Actif (Bypass)'}</button>`;
+    const bypBtn = `<button class="${slot.bypassed ? '' : 'active-emerald'}" onclick="sendCmd({type:'bypass_insert',strip:${modalTarget.stripIdx},slot:${modalTarget.slotIdx},bypassed:${!slot.bypassed}})">${slot.bypassed ? 'Plugin Bypassed (Enable)' : 'Plugin Active (Bypass)'}</button>`;
     const paramsHtml = (slot.params || []).map(p => `
       <div class="slider-row">
         <div class="slider-lbl"><span>${esc(p.name)}</span><span id="pm-v-${p.id}">${p.value.toFixed(2)} ${esc(p.unit || '')}</span></div>
@@ -728,7 +728,7 @@
           onpointerdown="activeDragKey='pm-${p.id}'" onpointerup="activeDragKey=null"
           oninput="document.getElementById('pm-v-${p.id}').textContent=Number(this.value).toFixed(2)+' ${esc(p.unit || '')}'; sendCmd({type:'set_plugin_param',strip:${modalTarget.stripIdx},slot:${modalTarget.slotIdx},param_id:${p.id},value:Number(this.value)})" />
       </div>`).join('');
-    body.innerHTML = bypBtn + (paramsHtml || `<div class="strip-sub">Aucun paramètre exposé</div>`);
+    body.innerHTML = bypBtn + (paramsHtml || `<div class="strip-sub">No exposed parameters</div>`);
   }
 
   // Player controls

@@ -98,7 +98,7 @@ impl RemoteServer {
             }
         }
         let listener = bound_listener
-            .ok_or_else(|| "Impossible d'ouvrir le serveur HTTP/WebSocket (ports 8080–8090)".to_string())?;
+            .ok_or_else(|| "Unable to open HTTP/WebSocket server (ports 8080–8090)".to_string())?;
         let _ = listener.set_nonblocking(true);
 
         let mut osc_sock = None;

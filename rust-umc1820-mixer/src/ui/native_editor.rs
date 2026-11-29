@@ -781,7 +781,7 @@ mod platform {
             if !au_factory.is_null() {
                 msg0_void(au_factory, sel(c"release"));
             }
-            return Err("Impossible de créer la vue Cocoa ou AUGenericView pour cet AudioUnit.".into());
+            return Err("Failed to create Cocoa view or AUGenericView for this AudioUnit.".into());
         }
 
         let frame = nsview_frame(view);
@@ -798,7 +798,7 @@ mod platform {
         let window = create_nswindow(
             width,
             height,
-            &format!("{title} — AU (Tranche {} Insert {})", key.strip + 1, key.slot + 1),
+            &format!("{title} — AU (Strip {} Insert {})", key.strip + 1, key.slot + 1),
             true,
             cascade_idx,
         );
@@ -809,7 +809,7 @@ mod platform {
             if !au_factory.is_null() {
                 msg0_void(au_factory, sel(c"release"));
             }
-            return Err("Échec création NSWindow pour l'AudioUnit.".into());
+            return Err("Failed to create NSWindow for AudioUnit.".into());
         }
 
         let content_view = configure_host_content_view(window);
@@ -844,18 +844,18 @@ mod platform {
     ) -> Result<OpenEditor, String> {
         let ctrl = controller_ptr as *mut ComObj<IEditControllerVtbl>;
         if ctrl.is_null() {
-            return Err("Ce plugin VST3 n'expose pas de contrôleur GUI (IEditController).".into());
+            return Err("This VST3 plugin does not expose a GUI controller (IEditController).".into());
         }
         let view = ((*(*ctrl).vtbl).create_view)(ctrl as *mut c_void, c"editor".as_ptr());
         if view.is_null() {
-            return Err("Ce plugin VST3 ne fournit pas de vue graphique native ('editor').".into());
+            return Err("This VST3 plugin does not provide a native GUI view ('editor').".into());
         }
         let platform_type = c"NSView".as_ptr();
         if ((*(*view).vtbl).is_platform_type_supported)(view as *mut c_void, platform_type)
             != K_RESULT_OK
         {
             let _ = ((*(*view).vtbl).base.release)(view as *mut c_void);
-            return Err("Ce plugin VST3 ne supporte pas le type de vue macOS 'NSView'.".into());
+            return Err("This VST3 plugin does not support macOS 'NSView'.".into());
         }
 
         let frame_state = Arc::new(Mutex::new(PlugFrameState::default()));
@@ -873,7 +873,7 @@ mod platform {
         let window = create_nswindow(
             f64::from(rect.width()),
             f64::from(rect.height()),
-            &format!("{title} — VST3 (Tranche {} Insert {})", key.strip + 1, key.slot + 1),
+            &format!("{title} — VST3 (Strip {} Insert {})", key.strip + 1, key.slot + 1),
             resizable,
             cascade_idx,
         );
@@ -881,7 +881,7 @@ mod platform {
             let _ = ((*(*view).vtbl).set_frame)(view as *mut c_void, std::ptr::null_mut());
             let _ = ((*(*view).vtbl).base.release)(view as *mut c_void);
             let _ = ((*(*frame).vtbl).base.release)(frame as *mut c_void);
-            return Err("Échec création NSWindow pour le VST3.".into());
+            return Err("Failed to create NSWindow for VST3.".into());
         }
 
         let content_view = configure_host_content_view(window);
@@ -894,7 +894,7 @@ mod platform {
             detach_all_subviews(content_view);
             msg0_void(window, sel(c"close"));
             msg0_void(window, sel(c"release"));
-            return Err("IPlugView::attached(NSView) a échoué sur ce VST3.".into());
+            return Err("IPlugView::attached(NSView) failed on this VST3.".into());
         }
 
         if let Ok(mut st) = frame_state.lock() {
@@ -957,12 +957,12 @@ mod platform {
         let window = create_nswindow(
             init_w,
             init_h,
-            &format!("{title} — VST2 (Tranche {} Insert {})", key.strip + 1, key.slot + 1),
+            &format!("{title} — VST2 (Strip {} Insert {})", key.strip + 1, key.slot + 1),
             true,
             cascade_idx,
         );
         if window.is_null() {
-            return Err("Échec création NSWindow pour le VST2.".into());
+            return Err("Failed to create NSWindow for VST2.".into());
         }
 
         let content_view = configure_host_content_view(window);
@@ -1214,7 +1214,7 @@ mod platform {
                 let display = (api.open_display)(std::ptr::null());
                 if display.is_null() {
                     return Err(
-                        "XOpenDisplay() a échoué (session Wayland pure sans XWayland ?).".into(),
+                        "XOpenDisplay() failed (pure Wayland session without XWayland?).".into(),
                     );
                 }
                 let wm_del = (api.intern_atom)(display, c"WM_DELETE_WINDOW".as_ptr(), 0);
@@ -1253,7 +1253,7 @@ mod platform {
             self.close_slot(strip, slot);
             match handle {
                 NativePluginHandle::AudioUnit { .. } => {
-                    Err("Apple AudioUnit n'est pas disponible sur Linux.".into())
+                    Err("Apple AudioUnit is not available on Linux.".into())
                 }
                 NativePluginHandle::Vst3 {
                     controller_ptr,
@@ -1263,7 +1263,7 @@ mod platform {
                     let x11 = self.x11.as_ref().unwrap();
                     let ctrl = *controller_ptr as *mut ComObj<IEditControllerVtbl>;
                     if ctrl.is_null() {
-                        return Err("Contrôleur VST3 nul.".into());
+                        return Err("Null VST3 controller.".into());
                     }
                     unsafe {
                         let view = ((*(*ctrl).vtbl).create_view)(
@@ -1271,7 +1271,7 @@ mod platform {
                             c"editor".as_ptr(),
                         );
                         if view.is_null() {
-                            return Err("Ce plugin VST3 n'expose pas de vue graphique ('editor').".into());
+                            return Err("This VST3 plugin does not expose a native GUI view ('editor').".into());
                         }
                         let platform_type = c"X11EmbedWindowID".as_ptr();
                         if ((*(*view).vtbl).is_platform_type_supported)(
@@ -1280,7 +1280,7 @@ mod platform {
                         ) != K_RESULT_OK
                         {
                             let _ = ((*(*view).vtbl).base.release)(view as *mut c_void);
-                            return Err("Ce plugin VST3 ne supporte pas 'X11EmbedWindowID'.".into());
+                            return Err("This VST3 plugin does not support 'X11EmbedWindowID'.".into());
                         }
 
                         let frame_state = Arc::new(Mutex::new(PlugFrameState::default()));
@@ -1315,11 +1315,11 @@ mod platform {
                             let _ = ((*(*view).vtbl).set_frame)(view as *mut c_void, std::ptr::null_mut());
                             let _ = ((*(*view).vtbl).base.release)(view as *mut c_void);
                             let _ = ((*(*frame).vtbl).base.release)(frame as *mut c_void);
-                            return Err("XCreateSimpleWindow() a échoué.".into());
+                            return Err("XCreateSimpleWindow() failed.".into());
                         }
 
                         let win_title = CString::new(format!(
-                            "{title} — VST3 (Tranche {} Insert {})",
+                            "{title} — VST3 (Strip {} Insert {})",
                             strip + 1,
                             slot + 1
                         ))
@@ -1342,7 +1342,7 @@ mod platform {
                             let _ = ((*(*frame).vtbl).base.release)(frame as *mut c_void);
                             (x11.destroy_window)(self.display, window);
                             (x11.flush)(self.display);
-                            return Err("IPlugView::attached(X11EmbedWindowID) a échoué.".into());
+                            return Err("IPlugView::attached(X11EmbedWindowID) failed.".into());
                         }
 
                         let _ = ((*(*view).vtbl).on_size)(view as *mut c_void, &mut rect);
@@ -1399,10 +1399,10 @@ mod platform {
                             black,
                         );
                         if window == 0 {
-                            return Err("XCreateSimpleWindow() a échoué pour VST2.".into());
+                            return Err("XCreateSimpleWindow() failed for VST2.".into());
                         }
                         let win_title = CString::new(format!(
-                            "{title} — VST2 (Tranche {} Insert {})",
+                            "{title} — VST2 (Strip {} Insert {})",
                             strip + 1,
                             slot + 1
                         ))

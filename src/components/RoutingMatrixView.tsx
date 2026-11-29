@@ -90,23 +90,23 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="bg-[#131720] border border-[#232936] rounded-md p-4">
           <h2 className="text-sm font-semibold text-slate-100">
-            Chaîne Audio Multi-Cartes &amp; Sorties Directes
+            Multi-Interface Audio Chain &amp; Direct Outputs
           </h2>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-            Chaque tranche (entrée, Aux, Master) dispose d'un sélecteur d'entrée et de sortie libre (<span className="font-mono text-slate-200">In 1..N</span>, <span className="font-mono text-slate-200">Vers Master</span>, <span className="font-mono text-slate-200">Out 1..N</span>) ainsi que d'un réglage de latence audio.
+            Every strip (Input, Aux, Master) provides a flexible input and output selector (<span className="font-mono text-slate-200">In 1..N</span>, <span className="font-mono text-slate-200">To Master</span>, <span className="font-mono text-slate-200">Out 1..N</span>) along with an audio latency buffer setting.
           </p>
           <div className="mt-3 pt-3 border-t border-[#232936] text-xs font-mono text-slate-300 space-y-1">
-            <div>8 Stéréo → jusqu'à 16 Mono → Gain → 5 Inserts → EQ 5B</div>
-            <div>→ Mute/Solo → Fader → Master ou Sortie directe</div>
+            <div>8 Stereo → up to 16 Mono → Gain → 5 Inserts → 5B EQ</div>
+            <div>→ Mute/Solo → Fader → Master or Direct Output</div>
           </div>
         </div>
 
         <div className="bg-[#131720] border border-[#232936] rounded-md p-4">
           <h2 className="text-sm font-semibold text-slate-100">
-            Entrées Doublables (8 Stéréo ↔ 16 Mono)
+            Splittable Inputs (8 Stereo ↔ 16 Mono)
           </h2>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-            Séparez n'importe quelle paire d'entrées en 2 tranches Mono indépendantes, et utilisez le commutateur de banque <span className="font-mono text-amber-300">IN 1–8 / IN 9–16</span> pour éviter d'encombrer l'écran.
+            Split any input pair into 2 independent Mono strips, and use the <span className="font-mono text-amber-300">IN 1–8 / IN 9–16</span> bank switch to keep the screen uncluttered.
           </p>
           <div className="mt-3 pt-3 border-t border-[#232936] flex flex-wrap gap-1.5">
             {Array.from({ length: MAX_INPUT_PAIRS }, (_, p) => {
@@ -122,7 +122,7 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
                       : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                   }`}
                 >
-                  IN {p * 2 + 1}/{p * 2 + 2}: {stereo ? 'Stéréo' : '2× Mono'}
+                  IN {p * 2 + 1}/{p * 2 + 2}: {stereo ? 'Stereo' : '2× Mono'}
                 </button>
               );
             })}
@@ -131,10 +131,10 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
 
         <div className="bg-[#131720] border border-[#232936] rounded-md p-4">
           <h2 className="text-sm font-semibold text-slate-100">
-            Bus Auxiliaires Stéréo / Mono
+            Stereo / Mono Aux Buses
           </h2>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-            Les 4 paires auxiliaires (1/2, 3/4, 5/6, 7/8) peuvent rester liées en Stéréo ou être séparées individuellement en 2 bus Mono indépendants (jusqu'à 8 départs Mono).
+            The 4 auxiliary pairs (1/2, 3/4, 5/6, 7/8) can stay Stereo-linked or be split individually into 2 independent Mono buses (up to 8 Mono sends).
           </p>
           <div className="mt-3 pt-3 border-t border-[#232936] flex flex-wrap gap-1.5">
             {Array.from({ length: MAX_AUX_PAIRS }, (_, p) => {
@@ -150,7 +150,7 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
                       : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                   }`}
                 >
-                  Aux {p * 2 + 1}/{p * 2 + 2}: {stereo ? 'Stéréo' : '2× Mono'}
+                  Aux {p * 2 + 1}/{p * 2 + 2}: {stereo ? 'Stereo' : '2× Mono'}
                 </button>
               );
             })}
@@ -163,16 +163,16 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
         <div className="px-4 py-3 border-b border-[#232936] flex items-center justify-between flex-wrap gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-100">
-              Matrice des Envois Auxiliaires ({activeInputStrips.length} Entrées actives → {activeAuxColumns.length} Bus Aux)
+              Aux Sends Matrix ({activeInputStrips.length} active Inputs → {activeAuxColumns.length} Aux Buses)
             </h3>
             <p className="text-xs text-slate-400">
-              Ajustez les départs et commutez chaque paire d'entrées ou d'auxiliaires entre Stéréo et Mono séparé.
+              Adjust sends and toggle any input or aux pair between Stereo and split Mono.
             </p>
           </div>
           {masterStrip && (
             <div className="text-xs font-mono tabular-nums text-slate-300">
-              Master ({formatOutputRouteLabel(masterStrip.outputRoute)}) :{' '}
-              {masterStrip.volumeDb.toFixed(1)} dB · {masterStrip.mute ? 'MUTE' : 'ACTIF'}
+              Master ({formatOutputRouteLabel(masterStrip.outputRoute)}):{' '}
+              {masterStrip.volumeDb.toFixed(1)} dB · {masterStrip.mute ? 'MUTED' : 'ACTIVE'}
             </div>
           )}
         </div>
@@ -181,9 +181,9 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-[#232936] bg-[#0F131B] text-slate-400">
-                <th className="py-2.5 px-4 font-medium">Tranche d'entrée</th>
-                <th className="py-2.5 px-3 font-medium">Entrée HW</th>
-                <th className="py-2.5 px-3 font-medium">Sortie directe</th>
+                <th className="py-2.5 px-4 font-medium">Input Strip</th>
+                <th className="py-2.5 px-3 font-medium">HW Input</th>
+                <th className="py-2.5 px-3 font-medium">Direct Output</th>
                 <th className="py-2.5 px-3 font-medium">Inserts</th>
                 <th className="py-2.5 px-3 font-medium text-right">Gain</th>
                 {activeAuxColumns.map((col) => (
@@ -244,7 +244,7 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
                             min={0}
                             max={100}
                             value={strip.auxSends[col.auxIdx] ?? 0}
-                            aria-label={`${strip.name} vers ${col.shortLabel}`}
+                            aria-label={`${strip.name} to ${col.shortLabel}`}
                             onChange={(e) => {
                               const val = Number(e.target.value);
                               onUpdateStrip(strip.id, (s) => {

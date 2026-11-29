@@ -31,7 +31,7 @@ export interface InsertPluginSlot {
 export interface FiveBandEq {
   lowGainDb: number;     // 80 Hz Low Shelf (-15 .. +15 dB)
   lowMidGainDb: number;  // 400 Hz Peaking (-15 .. +15 dB)
-  midGainDb: number;     // 1 kHz Peaking (-15 .. +15 dB) — 5ème potentiomètre central
+  midGainDb: number;     // 1 kHz Peaking (-15 .. +15 dB) — center 5th knob
   highMidGainDb: number; // 2.5 kHz Peaking (-15 .. +15 dB)
   highGainDb: number;    // 10 kHz High Shelf (-15 .. +15 dB)
   bypassed: boolean;
@@ -163,7 +163,7 @@ export const PLUGIN_CATALOG: PluginDescriptor[] = [
     name: 'AUDynamicsProcessor',
     vendor: 'Apple AudioUnit',
     format: 'AU',
-    category: 'Dynamique',
+    category: 'Dynamics',
     dspType: 'compressor',
     defaultParams: { threshold: -18, ratio: 4, attackMs: 12, releaseMs: 120 },
   },
@@ -181,7 +181,7 @@ export const PLUGIN_CATALOG: PluginDescriptor[] = [
     name: 'AUFilter HPF 80Hz',
     vendor: 'Apple AudioUnit',
     format: 'AU',
-    category: 'Filtre',
+    category: 'Filter',
     dspType: 'hpf',
     defaultParams: { freq: 85, q: 0.7 },
   },
@@ -208,7 +208,7 @@ export const PLUGIN_CATALOG: PluginDescriptor[] = [
     name: 'AUMatrixReverb Hall',
     vendor: 'Apple AudioUnit',
     format: 'AU',
-    category: 'Réverbération',
+    category: 'Reverb',
     dspType: 'reverb',
     defaultParams: { decay: 45, mix: 28 },
   },
@@ -231,14 +231,14 @@ export const AUX_PAIR_LABELS: [string, string, string, string] = [
 ];
 
 export function formatInputRouteLabel(route: HardwareInputRoute): string {
-  if (route.kind === 'none') return 'Aucune (Synth/WAV)';
-  if (route.kind === 'mono') return `Entrée In ${route.channel + 1}`;
-  return `Paire In ${route.channel + 1}/${route.channel + 2}`;
+  if (route.kind === 'none') return 'None (Synth/WAV)';
+  if (route.kind === 'mono') return `Input In ${route.channel + 1}`;
+  return `Pair In ${route.channel + 1}/${route.channel + 2}`;
 }
 
 export function formatOutputRouteLabel(route: HardwareOutputRoute): string {
-  if (route.kind === 'none') return 'Sortie: Aucune';
-  if (route.kind === 'master') return 'Vers Master';
-  if (route.kind === 'mono') return `Sortie Out ${route.channel + 1}`;
-  return `Sortie Out ${route.channel + 1}/${route.channel + 2}`;
+  if (route.kind === 'none') return 'Out: None';
+  if (route.kind === 'master') return 'To Master';
+  if (route.kind === 'mono') return `Output Out ${route.channel + 1}`;
+  return `Output Out ${route.channel + 1}/${route.channel + 2}`;
 }

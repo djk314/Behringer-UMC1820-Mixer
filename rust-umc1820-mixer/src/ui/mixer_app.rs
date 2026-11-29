@@ -36,7 +36,7 @@ enum UiScaleMode {
 impl UiScaleMode {
     fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto (Fenêtre)",
+            Self::Auto => "Auto (Window)",
             Self::Scale50 => "50%",
             Self::Scale75 => "75%",
             Self::Scale85 => "85%",
@@ -56,8 +56,8 @@ enum StripViewFilter {
 impl StripViewFilter {
     fn label(self) -> &'static str {
         match self {
-            Self::All => "Toutes",
-            Self::InputsOnly => "Entrées",
+            Self::All => "All",
+            Self::InputsOnly => "Inputs",
             Self::BusesOnly => "Aux & Master",
         }
     }
@@ -73,7 +73,7 @@ enum InputBankFilter {
 impl InputBankFilter {
     fn label(self) -> &'static str {
         match self {
-            Self::All => "IN: 1–16 (Tout)",
+            Self::All => "IN: 1–16 (All)",
             Self::Bank1 => "IN: 1–8",
             Self::Bank2 => "IN: 9–16",
         }
@@ -108,11 +108,11 @@ impl UiTheme {
 
     fn label(self) -> &'static str {
         match self {
-            Self::NoirStudio => "1. Noir Studio (Très sombre)",
-            Self::NuitConsole => "2. Nuit Console (Sombre)",
-            Self::Ardoise => "3. Ardoise (Moyen)",
-            Self::Titane => "4. Titane (Clair)",
-            Self::LumiereJour => "5. Lumière Jour (Très clair)",
+            Self::NoirStudio => "1. Studio Black (Very Dark)",
+            Self::NuitConsole => "2. Console Night (Dark)",
+            Self::Ardoise => "3. Slate (Medium)",
+            Self::Titane => "4. Titanium (Light)",
+            Self::LumiereJour => "5. Daylight (Very Light)",
         }
     }
 
@@ -212,7 +212,7 @@ fn format_time(secs: f32) -> String {
 
 fn format_input_route(route: InputSourceRoute) -> String {
     match route {
-        InputSourceRoute::None => "Entrée: Aucune".into(),
+        InputSourceRoute::None => "Input: None".into(),
         InputSourceRoute::Mono(ch) => format!("In {}", ch + 1),
         InputSourceRoute::StereoPair(ch) => format!("In {}/{}", ch + 1, ch + 2),
     }
@@ -220,8 +220,8 @@ fn format_input_route(route: InputSourceRoute) -> String {
 
 fn format_output_route(route: OutputTargetRoute) -> String {
     match route {
-        OutputTargetRoute::None => "Sortie: Aucune".into(),
-        OutputTargetRoute::MasterBus => "Vers Master".into(),
+        OutputTargetRoute::None => "Out: None".into(),
+        OutputTargetRoute::MasterBus => "To Master".into(),
         OutputTargetRoute::Mono(ch) => format!("Out {}", ch + 1),
         OutputTargetRoute::StereoPair(ch) => format!("Out {}/{}", ch + 1, ch + 2),
     }
@@ -301,7 +301,7 @@ impl UmcMixerApp {
         let selected_device = engine
             .as_ref()
             .map(|e| e.device_name.clone())
-            .unwrap_or_else(|| "Aucun périphérique".into());
+            .unwrap_or_else(|| "No device".into());
 
         let (remote_server, remote_error) = match RemoteServer::start() {
             Ok(srv) => (Some(srv), None),
@@ -339,7 +339,7 @@ impl UmcMixerApp {
             status_error,
             status_info: None,
             player_file_path: None,
-            player_title: "Aucun fichier MP3/WAV".into(),
+            player_title: "No MP3/WAV file".into(),
             player_progress: PlayerProgress::default(),
             player_loop: false,
             player_gain: 1.0,
@@ -368,7 +368,7 @@ impl UmcMixerApp {
         self.engine = None;
         self.requested_buffer_frames = buffer_frames.clamp(64, 2048);
         let pref_dev = device_name.or_else(|| {
-            if self.selected_device == "Aucun périphérique" {
+            if self.selected_device == "No device" {
                 None
             } else {
                 Some(self.selected_device.clone())
@@ -608,7 +608,7 @@ impl UmcMixerApp {
                 self.send(MixerCommand::LoadAudioTrack(Some(Arc::new(track))));
                 self.show_player_bar = true;
                 self.status_error = None;
-                self.status_info = Some(format!("Audio chargé : {}", self.player_title));
+                self.status_info = Some(format!("Audio loaded: {}", self.player_title));
             }
             Err(err) => {
                 self.status_error = Some(err);
@@ -618,7 +618,7 @@ impl UmcMixerApp {
 
     fn save_set_to_disk(&mut self) {
         let Some(mut path) = pick_save_file(
-            "Enregistrer le set du Mixer",
+            "Save Mixer Set",
             "session-umc1820.umcset",
             &["umcset", "json"],
         ) else {
@@ -648,29 +648,29 @@ impl UmcMixerApp {
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("set");
-                    self.status_info = Some(format!("Set sauvegardé : {fname}"));
+                    self.status_info = Some(format!("Set saved: {fname}"));
                 }
-                Err(e) => self.status_error = Some(format!("Échec écriture fichier set: {e}")),
+                Err(e) => self.status_error = Some(format!("Failed to write set file: {e}")),
             },
-            Err(e) => self.status_error = Some(format!("Échec sérialisation set: {e}")),
+            Err(e) => self.status_error = Some(format!("Failed to serialize set: {e}")),
         }
     }
 
     fn load_set_from_disk(&mut self) {
-        let Some(path) = pick_open_file("Charger un set du Mixer", &["umcset", "json"]) else {
+        let Some(path) = pick_open_file("Load Mixer Set", &["umcset", "json"]) else {
             return;
         };
         let raw = match std::fs::read_to_string(&path) {
             Ok(s) => s,
             Err(e) => {
-                self.status_error = Some(format!("Échec lecture fichier set: {e}"));
+                self.status_error = Some(format!("Failed to read set file: {e}"));
                 return;
             }
         };
         let parsed: MixerSetFile = match serde_json::from_str(&raw) {
             Ok(s) => s,
             Err(e) => {
-                self.status_error = Some(format!("Fichier set invalide: {e}"));
+                self.status_error = Some(format!("Invalid set file: {e}"));
                 return;
             }
         };
@@ -752,7 +752,7 @@ impl UmcMixerApp {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("set");
-        self.status_info = Some(format!("Set chargé : {fname}"));
+        self.status_info = Some(format!("Set loaded: {fname}"));
     }
 
     fn install_insert_on_main_thread(
@@ -795,7 +795,7 @@ impl UmcMixerApp {
                     Ok(mut hosted) => {
                         hosted.prepare(sr, self.requested_buffer_frames.max(2048) as usize);
                         eprintln!(
-                            "Insert chargé [{} / {:?}] sur tranche {} slot {}",
+                            "Insert loaded [{} / {:?}] on strip {} slot {}",
                             hosted.name(),
                             hosted.format(),
                             strip_idx + 1,
@@ -1237,33 +1237,33 @@ impl eframe::App for UmcMixerApp {
                 ui.strong(egui::RichText::new("UMC1820 Studio Mixer").color(Color32::from_rgb(245, 158, 11)));
                 ui.separator();
 
-                // Menu Fichier
-                ui.menu_button("Fichier", |ui| {
-                    if ui.button("Sauver le Set (.umcset)...").clicked() {
+                // File Menu
+                ui.menu_button("File", |ui| {
+                    if ui.button("Save Set (.umcset)...").clicked() {
                         ui.close_menu();
                         self.save_set_to_disk();
                     }
-                    if ui.button("Charger un Set (.umcset)...").clicked() {
+                    if ui.button("Load Set (.umcset)...").clicked() {
                         ui.close_menu();
                         self.load_set_from_disk();
                     }
                     ui.separator();
-                    if ui.button("Ouvrir audio MP3 / WAV...").clicked() {
+                    if ui.button("Open MP3 / WAV Audio...").clicked() {
                         ui.close_menu();
-                        if let Some(path) = pick_open_file("Choisir un fichier MP3 ou WAV", &["mp3", "wav"]) {
+                        if let Some(path) = pick_open_file("Choose an MP3 or WAV file", &["mp3", "wav"]) {
                             self.load_audio_file_from_path(&path);
                         }
                     }
-                    if ui.button("Rescanner les Plugins (AU/VST3/VST2)").clicked() {
+                    if ui.button("Rescan Plugins (AU/VST3/VST2)").clicked() {
                         ui.close_menu();
                         self.discovered_plugins = scan_system_plugins();
-                        self.status_info = Some(format!("{} plugins détectés", self.discovered_plugins.len()));
+                        self.status_info = Some(format!("{} plugins detected", self.discovered_plugins.len()));
                     }
                 });
 
-                // Menu Audio (Carte son, Latence, Doublement Stéréo/Mono)
+                // Audio Menu (Audio Device, Latency, Stereo/Mono Split)
                 ui.menu_button("Audio", |ui| {
-                    ui.menu_button(format!("Carte son : {}", self.selected_device), |ui| {
+                    ui.menu_button(format!("Audio Device: {}", self.selected_device), |ui| {
                         for dev in self.devices.clone() {
                             if ui.selectable_label(self.selected_device == dev, &dev).clicked() {
                                 let buf = self.requested_buffer_frames;
@@ -1274,7 +1274,7 @@ impl eframe::App for UmcMixerApp {
                     });
                     let cur_ms = (self.requested_buffer_frames as f32 / active_sr.max(1) as f32) * 1000.0;
                     ui.menu_button(
-                        format!("Latence : {} smp ({:.1} ms)", self.requested_buffer_frames, cur_ms),
+                        format!("Latency: {} smp ({:.1} ms)", self.requested_buffer_frames, cur_ms),
                         |ui| {
                             for &buf in &BUFFER_PRESETS {
                                 let ms = (buf as f32 / active_sr.max(1) as f32) * 1000.0;
@@ -1289,9 +1289,9 @@ impl eframe::App for UmcMixerApp {
                     ui.separator();
                     let all_in_stereo = self.input_pair_stereo.iter().all(|&s| s);
                     let in_mode_label = if all_in_stereo {
-                        "Entrées : 8 Stéréo → 16 Mono"
+                        "Inputs: 8 Stereo → 16 Mono"
                     } else {
-                        "Entrées : Mono → 8 Stéréo"
+                        "Inputs: Mono → 8 Stereo"
                     };
                     if ui.button(in_mode_label).clicked() {
                         let target = !all_in_stereo;
@@ -1307,9 +1307,9 @@ impl eframe::App for UmcMixerApp {
                     }
                     let all_aux_stereo = self.aux_pair_stereo.iter().all(|&s| s);
                     let aux_mode_label = if all_aux_stereo {
-                        "Aux : 4 Stéréo → 8 Mono"
+                        "Aux: 4 Stereo → 8 Mono"
                     } else {
-                        "Aux : Mono → 4 Stéréo"
+                        "Aux: Mono → 4 Stereo"
                     };
                     if ui.button(aux_mode_label).clicked() {
                         let target = !all_aux_stereo;
@@ -1320,32 +1320,32 @@ impl eframe::App for UmcMixerApp {
                     }
                 });
 
-                // Menu MIDI (État global, Rescan, Assignation rapide — sélection fine par piste d'entrée)
+                // MIDI Menu
                 ui.menu_button("MIDI", |ui| {
                     let mut midi_en = self.midi_manager.is_enabled();
-                    if ui.checkbox(&mut midi_en, "Activer l'écoute MIDI").changed() {
+                    if ui.checkbox(&mut midi_en, "Enable MIDI Input").changed() {
                         self.midi_manager.set_enabled(midi_en);
                         self.sync_strip_midi_devices();
                     }
-                    if ui.button("Rescanner les ports MIDI").clicked() {
+                    if ui.button("Rescan MIDI Ports").clicked() {
                         self.midi_manager.refresh_ports();
                         self.sync_strip_midi_devices();
                         self.status_info = Some(format!(
-                            "{} port(s) MIDI actif(s)",
+                            "{} active MIDI port(s)",
                             self.midi_manager.connected_count()
                         ));
                         ui.close_menu();
                     }
                     ui.separator();
-                    ui.menu_button("Assigner à toutes les pistes d'entrée", |ui| {
-                        if ui.button("Tous les appareils").clicked() {
+                    ui.menu_button("Assign to all input strips", |ui| {
+                        if ui.button("All devices").clicked() {
                             for s_idx in 0..NUM_INPUT_STRIPS {
                                 self.strips[s_idx].midi_device = StripMidiDevice::All;
                             }
                             self.sync_strip_midi_devices();
                             ui.close_menu();
                         }
-                        if ui.button("Aucun (Couper MIDI)").clicked() {
+                        if ui.button("None (MIDI Off)").clicked() {
                             for s_idx in 0..NUM_INPUT_STRIPS {
                                 self.strips[s_idx].midi_device = StripMidiDevice::None;
                             }
@@ -1365,20 +1365,20 @@ impl eframe::App for UmcMixerApp {
                     ui.separator();
                     let ports = self.midi_manager.ports();
                     if ports.is_empty() {
-                        ui.weak("Aucun appareil MIDI détecté");
+                        ui.weak("No MIDI devices detected");
                     } else {
-                        ui.label(egui::RichText::new("Appareils détectés :").size(11.0).color(Color32::GRAY));
+                        ui.label(egui::RichText::new("Detected devices:").size(11.0).color(Color32::GRAY));
                         for p in ports {
                             ui.label(egui::RichText::new(format!("• {p}")).size(11.0));
                         }
                     }
                     ui.separator();
-                    ui.weak("Chaque piste d'entrée choisit son appareil MIDI en haut de tranche.");
+                    ui.weak("Each input strip selects its MIDI device at the top of the strip.");
                 });
 
-                // Menu Affichage
-                ui.menu_button("Affichage", |ui| {
-                    ui.menu_button(format!("Vue : {}", self.view_filter.label()), |ui| {
+                // View Menu
+                ui.menu_button("View", |ui| {
+                    ui.menu_button(format!("Strips: {}", self.view_filter.label()), |ui| {
                         for filter in [
                             StripViewFilter::All,
                             StripViewFilter::InputsOnly,
@@ -1387,7 +1387,7 @@ impl eframe::App for UmcMixerApp {
                             ui.selectable_value(&mut self.view_filter, filter, filter.label());
                         }
                     });
-                    ui.menu_button(format!("Banque : {}", self.input_bank.label()), |ui| {
+                    ui.menu_button(format!("Bank: {}", self.input_bank.label()), |ui| {
                         for bank in [
                             InputBankFilter::Bank1,
                             InputBankFilter::Bank2,
@@ -1396,7 +1396,7 @@ impl eframe::App for UmcMixerApp {
                             ui.selectable_value(&mut self.input_bank, bank, bank.label());
                         }
                     });
-                    ui.menu_button(format!("Taille : {}", self.scale_mode.label()), |ui| {
+                    ui.menu_button(format!("Scale: {}", self.scale_mode.label()), |ui| {
                         for mode in [
                             UiScaleMode::Auto,
                             UiScaleMode::Scale50,
@@ -1408,16 +1408,16 @@ impl eframe::App for UmcMixerApp {
                             ui.selectable_value(&mut self.scale_mode, mode, mode.label());
                         }
                     });
-                    ui.menu_button(format!("Thème : {}", self.theme.label()), |ui| {
+                    ui.menu_button(format!("Theme: {}", self.theme.label()), |ui| {
                         for theme_opt in UiTheme::ALL {
                             ui.selectable_value(&mut self.theme, theme_opt, theme_opt.label());
                         }
                     });
                     ui.separator();
-                    ui.checkbox(&mut self.show_player_bar, "Afficher lecteur MP3/WAV");
+                    ui.checkbox(&mut self.show_player_bar, "Show MP3/WAV Player");
                 });
 
-                // Menu Télécommande iPad / OSC
+                // iPad / OSC Remote Menu
                 let remote_menu_lbl = if self.remote_server.is_some() {
                     "iPad / OSC ●"
                 } else {
@@ -1426,9 +1426,9 @@ impl eframe::App for UmcMixerApp {
                 ui.menu_button(remote_menu_lbl, |ui| {
                     let remote_active = self.remote_server.is_some();
                     let toggle_lbl = if remote_active {
-                        "Arrêter le serveur iPad"
+                        "Stop iPad Server"
                     } else {
-                        "Démarrer le serveur iPad"
+                        "Start iPad Server"
                     };
                     if ui.button(toggle_lbl).clicked() {
                         if remote_active {
@@ -1447,31 +1447,31 @@ impl eframe::App for UmcMixerApp {
                     if let Some(srv) = self.remote_server.as_ref() {
                         let url = srv.url();
                         ui.separator();
-                        ui.label(format!("Clients connectés : {}", srv.client_count()));
+                        ui.label(format!("Connected clients: {}", srv.client_count()));
                         if ui
                             .button(egui::RichText::new(&url).monospace().color(Color32::from_rgb(56, 189, 248)))
-                            .on_hover_text("Cliquer pour copier l'adresse Safari iPad")
+                            .on_hover_text("Click to copy the iPad Safari URL")
                             .clicked()
                         {
                             ctx.copy_text(url.clone());
-                            self.status_info = Some(format!("Adresse iPad copiée : {url}"));
+                            self.status_info = Some(format!("iPad URL copied: {url}"));
                             ui.close_menu();
                         }
                         if let Some(osc_p) = srv.osc_port {
-                            ui.weak(format!("Port OSC UDP : {osc_p}"));
+                            ui.weak(format!("OSC UDP Port: {osc_p}"));
                         }
                     }
                 });
 
-                // Menu À propos
-                ui.menu_button("À propos", |ui| {
+                // About Menu
+                ui.menu_button("About", |ui| {
                     ui.strong("UMC1820 Studio Mixer");
-                    ui.label("imaginé par Kapi");
+                    ui.label("Created by Kapi");
                     ui.separator();
-                    ui.weak("Console CoreAudio / ALSA · Plugins AU / VST3 / VST2 · iPad Remote");
+                    ui.weak("CoreAudio / ALSA Console · AU / VST3 / VST2 Plugins · iPad Remote");
                 });
 
-                // Accès rapide à droite : infos moteur + switch banque + alertes
+                // Quick right controls: engine stats + bank switch + alerts
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(err) = &self.status_error {
                         ui.colored_label(Color32::from_rgb(239, 68, 68), err);
@@ -1497,14 +1497,14 @@ impl eframe::App for UmcMixerApp {
 
                     if ui
                         .small_button(self.input_bank.label())
-                        .on_hover_text("Basculer la banque d'entrées (1–8 / 9–16 / Tout)")
+                        .on_hover_text("Cycle input bank (1–8 / 9–16 / All)")
                         .clicked()
                     {
                         self.input_bank = self.input_bank.next();
                     }
 
                     let any_solo = self.strips.iter().any(|s| s.kind != StripKind::Master && s.solo);
-                    if any_solo && ui.small_button("Solo Clear").clicked() {
+                    if any_solo && ui.small_button("Clear Solo").clicked() {
                         for i in 0..self.strips.len() {
                             if self.strips[i].solo {
                                 self.strips[i].solo = false;
@@ -1516,13 +1516,13 @@ impl eframe::App for UmcMixerApp {
             });
         });
 
-        // Barre Lecteur Audio MP3 / WAV (affichable/masquable depuis Affichage)
+        // MP3 / WAV Audio Player Bar (toggled from View menu)
         if self.show_player_bar {
             egui::TopBottomPanel::top("player_bar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(egui::RichText::new("Lecteur MP3/WAV").strong().color(Color32::from_rgb(56, 189, 248)));
-                if ui.button("Ouvrir fichier...").clicked() {
-                    if let Some(path) = pick_open_file("Choisir un fichier MP3 ou WAV", &["mp3", "wav"]) {
+                ui.label(egui::RichText::new("MP3/WAV Player").strong().color(Color32::from_rgb(56, 189, 248)));
+                if ui.button("Open file...").clicked() {
+                    if let Some(path) = pick_open_file("Choose an MP3 or WAV file", &["mp3", "wav"]) {
                         self.load_audio_file_from_path(&path);
                     }
                 }
@@ -1547,7 +1547,7 @@ impl eframe::App for UmcMixerApp {
                     }
                 });
 
-                if ui.checkbox(&mut self.player_loop, "Boucle").changed() {
+                if ui.checkbox(&mut self.player_loop, "Loop").changed() {
                     self.send(MixerCommand::PlayerSetLoop(self.player_loop));
                 }
 
@@ -1579,7 +1579,7 @@ impl eframe::App for UmcMixerApp {
                 if ui
                     .add(
                         egui::Slider::new(&mut gain_pct, 0.0..=150.0)
-                            .prefix("Niv ")
+                            .prefix("Lvl ")
                             .suffix("%")
                             .fixed_decimals(0),
                     )
@@ -1590,8 +1590,8 @@ impl eframe::App for UmcMixerApp {
                 }
 
                 let target_label = match self.player_target {
-                    None => "Vers: Master".into(),
-                    Some(i) => format!("Vers: {}", self.strips[i].name),
+                    None => "To: Master".into(),
+                    Some(i) => format!("To: {}", self.strips[i].name),
                 };
                 egui::ComboBox::from_id_salt("player_target_combo")
                     .selected_text(target_label)
@@ -1602,7 +1602,7 @@ impl eframe::App for UmcMixerApp {
                         changed |= ui.selectable_value(&mut next, None, "Master Direct").changed();
                         for i in 0..NUM_INPUT_STRIPS {
                             changed |= ui
-                                .selectable_value(&mut next, Some(i), format!("Tranche {}", i + 1))
+                                .selectable_value(&mut next, Some(i), format!("Strip {}", i + 1))
                                 .changed();
                         }
                         if changed {
@@ -1729,7 +1729,7 @@ impl UmcMixerApp {
                                     egui::Button::new(egui::RichText::new("◀").size(text_sm))
                                         .min_size(egui::vec2(16.0, 18.0)),
                                 )
-                                .on_hover_text("Déplacer la piste d'entrée vers la gauche")
+                                .on_hover_text("Move input strip left")
                                 .clicked()
                             {
                                 pending_move = -1;
@@ -1751,7 +1751,7 @@ impl UmcMixerApp {
                                     egui::Button::new(egui::RichText::new("▶").size(text_sm))
                                         .min_size(egui::vec2(16.0, 18.0)),
                                 )
-                                .on_hover_text("Déplacer la piste d'entrée vers la droite")
+                                .on_hover_text("Move input strip right")
                                 .clicked()
                             {
                                 pending_move = 1;
@@ -1770,7 +1770,7 @@ impl UmcMixerApp {
                         }
                     }
 
-                    // Sélecteur d'entrée (Input) + Sélecteur de sortie sur CHAQUE tranche
+                    // Input source selector + Output target selector on each strip
                     if kind == StripKind::Input {
                         let cur_in_route = self.strips[idx].input_route;
                         egui::ComboBox::from_id_salt(format!("in_route_{idx}"))
@@ -1780,7 +1780,7 @@ impl UmcMixerApp {
                                 let mut next = cur_in_route;
                                 let mut changed = false;
                                 changed |= ui
-                                    .selectable_value(&mut next, InputSourceRoute::None, "Aucune / Synth")
+                                    .selectable_value(&mut next, InputSourceRoute::None, "None / Synth")
                                     .changed();
                                 for ch in 0..in_ch_count.max(16) {
                                     changed |= ui
@@ -1797,7 +1797,7 @@ impl UmcMixerApp {
                                         .selectable_value(
                                             &mut next,
                                             InputSourceRoute::StereoPair(ch),
-                                            format!("In {}/{} (Stéréo)", ch + 1, ch + 2),
+                                            format!("In {}/{} (Stereo)", ch + 1, ch + 2),
                                         )
                                         .changed();
                                     ch += 2;
@@ -1821,12 +1821,12 @@ impl UmcMixerApp {
                                     .selectable_value(
                                         &mut next,
                                         OutputTargetRoute::MasterBus,
-                                        "Vers Master",
+                                        "To Master",
                                     )
                                     .changed();
                             }
                             changed |= ui
-                                .selectable_value(&mut next, OutputTargetRoute::None, "Sortie: Aucune")
+                                .selectable_value(&mut next, OutputTargetRoute::None, "Out: None")
                                 .changed();
                             let mut ch = 0;
                             while ch + 1 < out_ch_count.max(10) {
@@ -1834,7 +1834,7 @@ impl UmcMixerApp {
                                     .selectable_value(
                                         &mut next,
                                         OutputTargetRoute::StereoPair(ch),
-                                        format!("Out {}/{} (Stéréo)", ch + 1, ch + 2),
+                                        format!("Out {}/{} (Stereo)", ch + 1, ch + 2),
                                     )
                                     .changed();
                                 ch += 2;
@@ -1854,14 +1854,14 @@ impl UmcMixerApp {
                             }
                         });
 
-                    // 1. Gain rotatif + Switch Stéréo/Mono sur les tranches d'entrée, ou sélecteur Mono/Stéréo sur Aux
+                    // 1. Rotary Gain + Stereo/Mono Switch on Input strips, or Mono/Stereo toggle on Aux
                     if kind == StripKind::Input {
                         let in_pair = idx / 2;
                         let is_in_stereo = self.input_pair_stereo[in_pair];
                         let switch_lbl = if is_in_stereo {
-                            "Stéréo → Mono"
+                            "Stereo → Mono"
                         } else {
-                            "Mono → Stéréo"
+                            "Mono → Stereo"
                         };
                         if ui
                             .small_button(egui::RichText::new(switch_lbl).size(text_sm * 0.9))
@@ -1894,9 +1894,9 @@ impl UmcMixerApp {
                             ui.vertical_centered(|ui| {
                                 ui.label(
                                     egui::RichText::new(if is_stereo {
-                                        "BUS AUX STÉRÉO"
+                                        "STEREO AUX BUS"
                                     } else {
-                                        "BUS AUX MONO"
+                                        "MONO AUX BUS"
                                     })
                                     .size(text_sm)
                                     .color(if is_stereo {
@@ -1906,9 +1906,9 @@ impl UmcMixerApp {
                                     }),
                                 );
                                 let btn_lbl = if is_stereo {
-                                    "Séparer Mono"
+                                    "Split Mono"
                                 } else {
-                                    "Lier Stéréo"
+                                    "Link Stereo"
                                 };
                                 if ui.small_button(egui::RichText::new(btn_lbl).size(text_sm * 0.92)).clicked() {
                                     self.toggle_aux_pair_stereo(pair, !is_stereo);
@@ -1919,18 +1919,18 @@ impl UmcMixerApp {
                         let spacer_h = gain_knob_sz + (gain_knob_sz * 0.48).clamp(11.0, 16.0) + 92.0 * scale;
                         ui.allocate_ui(egui::vec2(strip_w, spacer_h), |ui| {
                             ui.centered_and_justified(|ui| {
-                                ui.label(egui::RichText::new("BUS MASTER").size(text_sm).color(Color32::GRAY));
+                                ui.label(egui::RichText::new("MASTER BUS").size(text_sm).color(Color32::GRAY));
                             });
                         });
                     }
 
                     ui.separator();
 
-                    // Routage MIDI (Appareil + Canal) — PISTES D'ENTRÉE UNIQUEMENT (retiré des Aux et du Master)
+                    // MIDI Routing (Device + Channel) — INPUT STRIPS ONLY
                     if kind == StripKind::Input {
                         let midi_dev_label = match &self.strips[idx].midi_device {
-                            StripMidiDevice::All => "MIDI: Tous".to_string(),
-                            StripMidiDevice::None => "MIDI: Aucun".to_string(),
+                            StripMidiDevice::All => "MIDI: All".to_string(),
+                            StripMidiDevice::None => "MIDI: None".to_string(),
                             StripMidiDevice::Port(p) => format!("MIDI: {p}"),
                         };
                         let midi_ports = self.midi_manager.ports().to_vec();
@@ -1941,10 +1941,10 @@ impl UmcMixerApp {
                                 let mut dev = self.strips[idx].midi_device.clone();
                                 let mut changed = false;
                                 changed |= ui
-                                    .selectable_value(&mut dev, StripMidiDevice::All, "Tous les appareils")
+                                    .selectable_value(&mut dev, StripMidiDevice::All, "All devices")
                                     .changed();
                                 changed |= ui
-                                    .selectable_value(&mut dev, StripMidiDevice::None, "Aucun (MIDI Off)")
+                                    .selectable_value(&mut dev, StripMidiDevice::None, "None (MIDI Off)")
                                     .changed();
                                 for port in midi_ports {
                                     changed |= ui
@@ -1959,9 +1959,9 @@ impl UmcMixerApp {
                             });
 
                         let midi_label = match self.strips[idx].midi_mode {
-                            None => "Canal: OFF".to_string(),
-                            Some(0) => "Canal: OMNI".to_string(),
-                            Some(ch) => format!("Canal: CH {ch}"),
+                            None => "Channel: OFF".to_string(),
+                            Some(0) => "Channel: OMNI".to_string(),
+                            Some(ch) => format!("Channel: CH {ch}"),
                         };
                         egui::ComboBox::from_id_salt(format!("midi_ch_{idx}"))
                             .selected_text(egui::RichText::new(midi_label).size(text_sm))
@@ -1973,7 +1973,7 @@ impl UmcMixerApp {
                                 changed |= ui.selectable_value(&mut mode, Some(0), "OMNI (1-16)").changed();
                                 for ch in 1..=16_u8 {
                                     changed |= ui
-                                        .selectable_value(&mut mode, Some(ch), format!("Canal {ch}"))
+                                        .selectable_value(&mut mode, Some(ch), format!("Channel {ch}"))
                                         .changed();
                                 }
                                 if changed {
@@ -1983,7 +1983,7 @@ impl UmcMixerApp {
                             });
                     }
 
-                    // 2. 5 emplacements d'inserts VST2/VST3/AU maximum
+                    // 2. Up to 5 VST2/VST3/AU insert slots
                     ui.label(egui::RichText::new("INSERTS (5 MAX)").size(text_sm * 0.92).color(Color32::GRAY));
                     let slot_btn_h = (17.0 * scale).clamp(14.0, 20.0);
                     for slot in 0..MAX_INSERTS_PER_STRIP {
@@ -2035,9 +2035,9 @@ impl UmcMixerApp {
                             let resp = ui
                                 .add_sized([btn_w.max(54.0), slot_btn_h], btn)
                                 .on_hover_text(if has_plugin {
-                                    "Cliquer pour ouvrir l'interface native ou régler le plugin"
+                                    "Click to open native UI or edit plugin parameters"
                                 } else {
-                                    "Cliquer pour insérer un plugin AU / VST3 / VST2"
+                                    "Click to insert an AU / VST3 / VST2 plugin"
                                 });
                             if resp.clicked() {
                                 self.active_insert_target = Some((idx, slot));
@@ -2061,7 +2061,7 @@ impl UmcMixerApp {
                                 let mut byp = slot_state.bypassed;
                                 if ui
                                     .checkbox(&mut byp, "")
-                                    .on_hover_text("Bypass / Activer l'insert")
+                                    .on_hover_text("Bypass / Enable insert")
                                     .changed()
                                 {
                                     self.strips[idx].inserts[slot].bypassed = byp;
@@ -2073,8 +2073,8 @@ impl UmcMixerApp {
 
                     ui.separator();
 
-                    // 3. EQ 5 bandes avec potentiomètre central MID (1 kHz) au milieu
-                    ui.label(egui::RichText::new("EQ 5 BANDES").size(text_sm * 0.92).color(Color32::GRAY));
+                    // 3. 5-band EQ with center MID (1 kHz) knob
+                    ui.label(egui::RichText::new("5-BAND EQ").size(text_sm * 0.92).color(Color32::GRAY));
                     let mut eq = self.strips[idx].eq;
                     let mut eq_changed = false;
                     egui::Grid::new(format!("eq_top_{idx}"))
@@ -2084,7 +2084,7 @@ impl UmcMixerApp {
                             eq_changed |= rotary_knob(ui, &mut eq.high_mid_db, -15.0..=15.0, 0.0, "HM", "dB", Color32::from_rgb(56, 189, 248), eq_knob_sz).changed();
                             ui.end_row();
                         });
-                    // 5ème potentiomètre Médiums centré au milieu
+                    // Center 5th Midrange knob
                     eq_changed |= rotary_knob(ui, &mut eq.mid_db, -15.0..=15.0, 0.0, "MID", "dB", Color32::from_rgb(125, 211, 252), eq_knob_sz).changed();
                     egui::Grid::new(format!("eq_bot_{idx}"))
                         .spacing([2.0, 2.0])
@@ -2100,9 +2100,9 @@ impl UmcMixerApp {
 
                     ui.separator();
 
-                    // 4. Envois Auxiliaires (4 stéréo ou jusqu'à 8 mono si séparés)
+                    // 4. Aux Sends (4 stereo or up to 8 split mono)
                     if !is_master {
-                        ui.label(egui::RichText::new("ENVOIS AUX").size(text_sm * 0.92).color(Color32::GRAY));
+                        ui.label(egui::RichText::new("AUX SENDS").size(text_sm * 0.92).color(Color32::GRAY));
                         let mut active_sends: Vec<(usize, String)> = Vec::new();
                         for p in 0..MAX_AUX_PAIRS {
                             if self.aux_pair_stereo[p] {
@@ -2148,7 +2148,7 @@ impl UmcMixerApp {
                         let master_aux_spacer_h = (text_sm * 1.3) + 2.0 * aux_knob_h + 8.0;
                         ui.allocate_ui(egui::vec2(strip_w, master_aux_spacer_h), |ui| {
                             ui.centered_and_justified(|ui| {
-                                ui.label(egui::RichText::new("SOMMATION\nMAIN OUT").size(text_sm).color(Color32::from_rgb(110, 120, 140)));
+                                ui.label(egui::RichText::new("MAIN OUT\nSUMMING").size(text_sm).color(Color32::from_rgb(110, 120, 140)));
                             });
                         });
                         ui.separator();
@@ -2234,9 +2234,9 @@ impl UmcMixerApp {
                         if let Some(handle) = native_handle.as_ref() {
                             let is_open = self.native_editors.is_open(strip_idx, slot_idx);
                             let gui_label = if is_open {
-                                "Fermer la fenêtre native"
+                                "Close native window"
                             } else {
-                                "Ouvrir l'interface native (GUI)"
+                                "Open native UI (GUI)"
                             };
                             let gui_btn = egui::Button::new(
                                 egui::RichText::new(gui_label).strong().color(Color32::WHITE),
@@ -2270,15 +2270,15 @@ impl UmcMixerApp {
                         }
 
                         let toggle_label = if self.modal_show_catalog {
-                            "Voir réglages"
+                            "View parameters"
                         } else {
-                            "Changer de plugin"
+                            "Change plugin"
                         };
                         if ui.button(toggle_label).clicked() {
                             self.modal_show_catalog = !self.modal_show_catalog;
                         }
 
-                        if ui.button("Vider l'emplacement").clicked() {
+                        if ui.button("Clear slot").clicked() {
                             self.install_insert_on_main_thread(strip_idx, slot_idx, None, false);
                             self.modal_show_catalog = true;
                         }
@@ -2288,22 +2288,22 @@ impl UmcMixerApp {
 
                 if let Some((es, esl, msg)) = &self.last_plugin_error {
                     if *es == strip_idx && *esl == slot_idx {
-                        ui.colored_label(Color32::from_rgb(245, 158, 11), format!("Info chargement: {msg}"));
+                        ui.colored_label(Color32::from_rgb(245, 158, 11), format!("Load info: {msg}"));
                         ui.separator();
                     }
                 }
                 if let Some((es, esl, msg)) = &self.last_native_ui_error {
                     if *es == strip_idx && *esl == slot_idx {
-                        ui.colored_label(Color32::from_rgb(248, 113, 113), format!("Interface native: {msg}"));
+                        ui.colored_label(Color32::from_rgb(248, 113, 113), format!("Native UI: {msg}"));
                         ui.separator();
                     }
                 }
 
                 if current_plugin.is_some() && !self.modal_show_catalog {
                     ui.horizontal(|ui| {
-                        ui.strong("Paramètres du plugin");
+                        ui.strong("Plugin Parameters");
                         if !self.strips[strip_idx].inserts[slot_idx].params.is_empty()
-                            && ui.small_button("Réinitialiser").clicked()
+                            && ui.small_button("Reset").clicked()
                         {
                             let param_count = self.strips[strip_idx].inserts[slot_idx].params.len();
                             for p_i in 0..param_count {
@@ -2339,7 +2339,7 @@ impl UmcMixerApp {
                     if param_count == 0 {
                         ui.label(
                             egui::RichText::new(
-                                "Aucun paramètre exposé dans la liste (utilisez l'interface native si disponible).",
+                                "No parameters exposed in list (use the native UI if available).",
                             )
                             .size(11.0)
                             .color(Color32::GRAY),
@@ -2386,13 +2386,13 @@ impl UmcMixerApp {
                     }
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label("Rechercher :");
+                        ui.label("Search:");
                         ui.add(
                             egui::TextEdit::singleline(&mut self.plugin_search)
                                 .desired_width(140.0)
-                                .hint_text("Nom du plugin..."),
+                                .hint_text("Plugin name..."),
                         );
-                        ui.selectable_value(&mut self.plugin_format_filter, None, "Tous");
+                        ui.selectable_value(&mut self.plugin_format_filter, None, "All");
                         ui.selectable_value(&mut self.plugin_format_filter, Some(PluginFormat::AudioUnit), "AU");
                         ui.selectable_value(&mut self.plugin_format_filter, Some(PluginFormat::Vst3), "VST3");
                         ui.selectable_value(&mut self.plugin_format_filter, Some(PluginFormat::Vst2), "VST2");
@@ -2415,7 +2415,7 @@ impl UmcMixerApp {
                         .show(ui, |ui| {
                             if filtered.is_empty() {
                                 ui.label(
-                                    egui::RichText::new("Aucun plugin détecté dans les dossiers système.")
+                                    egui::RichText::new("No plugins detected in system folders.")
                                         .size(11.0)
                                         .color(Color32::GRAY),
                                 );

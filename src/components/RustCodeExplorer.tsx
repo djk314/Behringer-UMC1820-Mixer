@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, FileCode2, FolderOpen } from 'lucide-react';
 import { RUST_PROJECT_FILES } from '../data/rustProjectFiles';
-import { buildZipArchive } from '../utils/zipBuilder';
+import { downloadRustProjectZip } from '../utils/downloadRustZip';
 
 export const RustCodeExplorer: React.FC = () => {
   const [selectedPath, setSelectedPath] = useState<string>(RUST_PROJECT_FILES[0].path);
@@ -21,20 +21,7 @@ export const RustCodeExplorer: React.FC = () => {
   };
 
   const handleDownloadZip = () => {
-    const blob = buildZipArchive(
-      RUST_PROJECT_FILES.map((f) => ({
-        path: `umc1820-studio-mixer/${f.path}`,
-        content: f.content,
-      }))
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'umc1820-studio-mixer-rust.zip';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    void downloadRustProjectZip();
   };
 
   return (
@@ -49,7 +36,7 @@ export const RustCodeExplorer: React.FC = () => {
             </span>
           </div>
 
-          <nav className="p-2 flex flex-col gap-1" aria-label="Fichiers du projet Rust">
+          <nav className="p-2 flex flex-col gap-1" aria-label="Rust project files">
             {RUST_PROJECT_FILES.map((file) => {
               const active = file.path === activeFile.path;
               return (
@@ -73,7 +60,7 @@ export const RustCodeExplorer: React.FC = () => {
 
         <div className="p-4 border-t border-[#232936] flex flex-col gap-2">
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Compatible macOS (CoreAudio · AU / VST3 / VST2) et Linux (ALSA / JACK · VST3 / VST2).
+            Compatible with macOS (CoreAudio · AU / VST3 / VST2) and Linux (ALSA / JACK · VST3 / VST2).
           </p>
           <button
             type="button"
@@ -81,7 +68,7 @@ export const RustCodeExplorer: React.FC = () => {
             className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold bg-amber-400 text-slate-950 rounded hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            Télécharger le projet (.zip)
+            Download Project (.zip)
           </button>
         </div>
       </aside>
@@ -106,12 +93,12 @@ export const RustCodeExplorer: React.FC = () => {
             {copiedPath === activeFile.path ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-400" />
-                Copié
+                Copied
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                Copier le fichier
+                Copy File
               </>
             )}
           </button>

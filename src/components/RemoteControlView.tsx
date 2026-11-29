@@ -32,29 +32,29 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
         <div className="flex items-center gap-2.5">
           <Tablet className="w-5 h-5 text-sky-400" />
           <h2 className="text-base font-semibold text-slate-100">
-            Télécommande iPad via Safari (Serveur intégré dans l'application Mac)
+            iPad Remote via Safari (Built-in Server in the Mac App)
           </h2>
         </div>
         <p className="text-xs text-slate-300 leading-relaxed">
-          L'application native Mac (<span className="font-mono text-amber-300">umc1820-studio-mixer</span>) intègre désormais un serveur HTTP + WebSocket léger sur le port <span className="font-mono text-sky-300">8080</span> et un serveur OSC UDP sur le port <span className="font-mono text-emerald-300">9000</span>.
+          The native Mac application (<span className="font-mono text-amber-300">umc1820-studio-mixer</span>) includes a built-in HTTP + WebSocket server on port <span className="font-mono text-sky-300">8080</span> and an OSC UDP server on port <span className="font-mono text-emerald-300">9000</span>.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div className="bg-[#0B0E14] border border-[#232936] rounded p-3">
-            <div className="font-semibold text-amber-300 mb-1">1. Lancer l'appli sur le Mac</div>
+            <div className="font-semibold text-amber-300 mb-1">1. Launch the Mac App</div>
             <div className="text-slate-400 leading-relaxed">
-              Dans la barre supérieure, repérez l'adresse affichée (ex. <span className="font-mono text-sky-300">http://192.168.1.42:8080</span>).
+              In the top menu under <span className="font-mono text-sky-300">iPad / OSC</span>, copy or read the displayed URL (e.g. <span className="font-mono text-sky-300">http://192.168.1.42:8080</span>).
             </div>
           </div>
           <div className="bg-[#0B0E14] border border-[#232936] rounded p-3">
-            <div className="font-semibold text-sky-300 mb-1">2. Ouvrir dans Safari sur iPad</div>
+            <div className="font-semibold text-sky-300 mb-1">2. Open in Safari on iPad</div>
             <div className="text-slate-400 leading-relaxed">
-              Connectez l'iPad au même Wi-Fi et saisissez cette adresse dans Safari. Astuce : utilisez « Sur l'écran d'accueil » pour l'utiliser en plein écran.
+              Connect your iPad to the same Wi-Fi network and enter that address in Safari. Tip: use &ldquo;Add to Home Screen&rdquo; for full-screen mode.
             </div>
           </div>
           <div className="bg-[#0B0E14] border border-[#232936] rounded p-3">
-            <div className="font-semibold text-emerald-300 mb-1">3. Contrôle temps réel</div>
+            <div className="font-semibold text-emerald-300 mb-1">3. Real-Time Control</div>
             <div className="text-slate-400 leading-relaxed">
-              Faders tactiles multi-touch, VU-mètres 20 Hz, Mute/Solo, Gain, EQ 5 bandes, envois Aux, paramètres de plugins et lecteur MP3/WAV.
+              Multi-touch faders, 20 Hz VU meters, Mute/Solo, Gain, 5-band EQ, Aux sends, insert plugin parameters, and MP3/WAV player transport.
             </div>
           </div>
         </div>
@@ -65,10 +65,10 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-100">
-              Connexion WebSocket directe depuis cette console Web
+              Direct WebSocket Connection from this Web Console
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Synchronise directement les faders, EQ, envois Aux et VU-mètres de l'onglet « Console de mixage » avec le Mac.
+              Directly syncs faders, EQ, Aux sends, and VU meters in the &ldquo;Mixing Console&rdquo; tab with your Mac.
             </p>
           </div>
           <span
@@ -88,25 +88,25 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
               <WifiOff className="w-3.5 h-3.5" />
             )}
             {wsStatus === 'connected'
-              ? `Connecté (${remoteDeviceName ?? 'Mac'})`
+              ? `Connected (${remoteDeviceName ?? 'Mac'})`
               : wsStatus === 'connecting'
-                ? 'Connexion...'
+                ? 'Connecting...'
                 : wsStatus === 'error'
-                  ? 'Erreur connexion'
-                  : 'Déconnecté'}
+                  ? 'Connection Error'
+                  : 'Disconnected'}
           </span>
         </div>
 
         {isHttpsPage && (
           <div className="bg-amber-500/10 border border-amber-500/35 rounded p-3 text-xs text-amber-200 leading-relaxed">
-            Cette page est ouverte en <span className="font-mono">HTTPS</span> : par sécurité, Safari/Chrome bloquent les connexions WebSocket locales <span className="font-mono">ws://192.168.x.x</span> depuis une page HTTPS. Sur votre iPad, ouvrez simplement l'URL <span className="font-mono text-sky-300">http://&lt;IP-du-Mac&gt;:8080</span> affichée dans l'application Mac (ou exécutez cette interface en local via HTTP).
+            This page is loaded over <span className="font-mono">HTTPS</span>: browsers block local <span className="font-mono">ws://192.168.x.x</span> WebSocket connections from HTTPS pages. On your iPad, simply open <span className="font-mono text-sky-300">http://&lt;Mac-IP&gt;:8080</span> shown in the Mac app (or run this UI locally over HTTP).
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2.5">
           <input
             type="text"
-            aria-label="Adresse WebSocket du Mac"
+            aria-label="Mac WebSocket address"
             value={wsAddress}
             onChange={(e) => onChangeWsAddress(e.target.value)}
             placeholder="ws://192.168.1.42:8080/ws"
@@ -118,7 +118,7 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
               onClick={onDisconnect}
               className="px-4 py-2 text-xs font-semibold bg-red-500/20 text-red-300 border border-red-500/40 rounded hover:bg-red-500/30 cursor-pointer"
             >
-              Déconnecter
+              Disconnect
             </button>
           ) : (
             <button
@@ -126,7 +126,7 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
               onClick={onConnect}
               className="px-4 py-2 text-xs font-semibold bg-sky-500 text-slate-950 rounded hover:bg-sky-400 cursor-pointer"
             >
-              Connecter au Mac
+              Connect to Mac
             </button>
           )}
         </div>
@@ -141,7 +141,7 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
       {/* OSC UDP Reference Card */}
       <div className="bg-[#131720] border border-[#232936] rounded-md p-5 flex flex-col gap-3">
         <h3 className="text-sm font-semibold text-slate-100">
-          Compatibilité OSC UDP (port 9000 — TouchOSC / Lemur / contrôleurs)
+          OSC UDP Compatibility (port 9000 — TouchOSC / Lemur / controllers)
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs font-mono text-slate-300">
           <div className="bg-[#0B0E14] border border-[#232936] rounded px-3 py-2">
@@ -151,10 +151,10 @@ export const RemoteControlView: React.FC<RemoteControlViewProps> = ({
             /strip/master/volume <span className="text-slate-500">(float 0.0–1.0)</span>
           </div>
           <div className="bg-[#0B0E14] border border-[#232936] rounded px-3 py-2">
-            /strip/1..8/gain <span className="text-slate-500">(-12.0 à +24.0 dB)</span>
+            /strip/1..8/gain <span className="text-slate-500">(-12.0 to +24.0 dB)</span>
           </div>
           <div className="bg-[#0B0E14] border border-[#232936] rounded px-3 py-2">
-            /strip/1..17/mute · /solo <span className="text-slate-500">(0 ou 1)</span>
+            /strip/1..17/mute · /solo <span className="text-slate-500">(0 or 1)</span>
           </div>
           <div className="bg-[#0B0E14] border border-[#232936] rounded px-3 py-2">
             /strip/1..16/aux/1..8 <span className="text-slate-500">(float 0.0–1.0)</span>
