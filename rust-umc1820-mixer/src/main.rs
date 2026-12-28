@@ -8,7 +8,10 @@ use ui::mixer_app::UmcMixerApp;
 fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("UMC1820 Studio Mixer — CoreAudio / ALSA")
+            .with_title(format!(
+                "UMC1820 Studio Mixer v{} — CoreAudio / ALSA",
+                env!("CARGO_PKG_VERSION")
+            ))
             .with_inner_size([1200.0, 700.0])
             .with_min_inner_size([320.0, 220.0]),
         #[cfg(target_os = "macos")]

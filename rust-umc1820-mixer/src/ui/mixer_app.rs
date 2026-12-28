@@ -1657,7 +1657,13 @@ impl eframe::App for UmcMixerApp {
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
-                ui.strong(egui::RichText::new("UMC1820 Studio Mixer").color(Color32::from_rgb(245, 158, 11)));
+                ui.strong(
+                    egui::RichText::new(format!(
+                        "UMC1820 Studio Mixer v{}",
+                        env!("CARGO_PKG_VERSION")
+                    ))
+                    .color(Color32::from_rgb(245, 158, 11)),
+                );
                 ui.separator();
 
                 // File Menu
@@ -1888,7 +1894,10 @@ impl eframe::App for UmcMixerApp {
 
                 // About Menu
                 ui.menu_button("About", |ui| {
-                    ui.strong("UMC1820 Studio Mixer");
+                    ui.strong(format!(
+                        "UMC1820 Studio Mixer v{}",
+                        env!("CARGO_PKG_VERSION")
+                    ));
                     ui.label("Created by Kapi");
                     ui.separator();
                     ui.weak("CoreAudio / ALSA Console · AU / VST3 / VST2 Plugins · iPad Remote");

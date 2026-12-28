@@ -1,8 +1,8 @@
-# UMC1820 Studio Mixer (Rust + egui + CoreAudio / ALSA)
+# UMC1820 Studio Mixer `v1.3.0` (Rust + egui + CoreAudio / ALSA)
 
 Cross-platform software mixing console (macOS & Linux) compatible with **Behringer UMC1820** and **any CoreAudio / ALSA / JACK audio interface**.
 
-> **Created by Kapi**
+> **Created by Kapi** · Version **1.3.0**
 
 ---
 

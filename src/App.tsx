@@ -1873,7 +1873,7 @@ export default function App() {
           }}
           className="text-base font-bold tracking-tight text-[var(--text-main)] whitespace-nowrap shrink-0"
         >
-          UMC1820 Studio Mixer
+          UMC1820 Studio Mixer <span className="text-xs font-semibold text-amber-400 ml-1">v1.3.0</span>
         </a>
 
         <nav className="flex items-center gap-6 text-sm font-medium" aria-label="Main navigation">
@@ -2406,7 +2406,7 @@ export default function App() {
             {openMenu === 'apropos' && (
               <div className="absolute left-0 top-full mt-1 w-64 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl p-3.5 z-50 text-xs">
                 <div className="font-bold text-sm text-[var(--text-main)]">
-                  UMC1820 Studio Mixer
+                  UMC1820 Studio Mixer <span className="text-xs font-semibold text-amber-400 ml-1">v1.3.0</span>
                 </div>
                 <div className="text-amber-400 font-semibold mt-1">
                   Created by Kapi

@@ -1,8 +1,8 @@
-# UMC1820 Studio Mixer
+# UMC1820 Studio Mixer `v1.3.0`
 
 Cross-platform software mixing console (**Rust + egui + CoreAudio / ALSA**) built for the **Behringer UMC1820** and any CoreAudio / ALSA / JACK audio interface, paired with an **interactive Web console** (React / TypeScript / Web Audio) and a **touch iPad / mobile remote** (WebSocket + OSC).
 
-> **Created by Kapi**
+> **Created by Kapi** · Current version: **1.3.0** ([Changelog](CHANGELOG.md))
 
 <img width="1905" height="908" alt="UMC1820 Studio Mixer" src="https://github.com/user-attachments/assets/dda757f0-bb63-4e79-baad-fde372be80c9" />
 
@@ -12,6 +12,7 @@ As the console grows with live-sound and studio tools, documentation is split in
 
 - **[User Guide (`docs/USER_GUIDE.md`)](docs/USER_GUIDE.md)** — Strip architecture, signal flow, 5-band EQ, built-in dynamics (HPF / Gate / Compressor), Pre/Post Aux, Mute Groups, DCA, Scenes, RTA, Alignment Delay, Master Safety Limiter, WAV Recording, Console Lock, AU/VST3/VST2 plugins, MIDI, and `.umcset` sets.
 - **[iPad Remote, OSC & Shortcuts (`docs/REMOTE_AND_OSC.md`)](docs/REMOTE_AND_OSC.md)** — Wi-Fi iPad/mobile setup (`port 8080`), UDP OSC address reference (`port 9000`), and keyboard shortcuts.
+- **[Changelog (`CHANGELOG.md`)](CHANGELOG.md)** — Version history starting at `1.3.0`.
 - **[Native Rust Crate README (`rust-umc1820-mixer/README.md`)](rust-umc1820-mixer/README.md)** — Standalone build notes and architecture summary for the native console.
 
 ## Key Features
