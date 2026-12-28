@@ -1,64 +1,64 @@
-# Télécommande iPad / Mobile, OSC & Raccourcis
+# iPad / Mobile Remote, OSC & Keyboard Shortcuts
 
-La console native Rust embarque deux serveurs réseau locaux démarrés automatiquement :
+The native Rust console automatically starts two local-network control servers:
 
-| Protocole | Port par défaut | Utilisation |
+| Protocol | Default Port | Purpose |
 | --- | --- | --- |
-| **HTTP + WebSocket** | `8080` *(repli `8080–8090`)* | Interface tactile Safari sur iPad / smartphone |
-| **OSC (UDP)** | `9000` *(repli `9000–9010`)* | TouchOSC, Lemur, contrôleurs hardware/logiciels |
+| **HTTP + WebSocket** | `8080` *(fallback `8080–8090`)* | Touch-friendly Safari remote for iPad / mobile |
+| **OSC (UDP)** | `9000` *(fallback `9000–9010`)* | TouchOSC, Lemur, hardware/software controllers |
 
 ---
 
-## 1. Connexion depuis un iPad ou smartphone
+## 1. Connecting an iPad or Smartphone
 
-1. Assurez-vous que l'ordinateur et l'iPad sont sur le **même réseau Wi-Fi**.
-2. Dans la console native Rust, ouvrez le menu **`iPad / OSC ●`**.
-3. Cliquez sur l'adresse affichée (ex. `http://192.168.1.42:8080`) pour la copier.
-4. Ouvrez cette URL dans **Safari** (ou tout navigateur mobile) et ajoutez-la à l'écran d'accueil si besoin.
+1. Connect your computer and iPad/phone to the **same Wi-Fi network**.
+2. In the native Rust console, open the **`iPad / OSC ●`** menu.
+3. Click the displayed URL (e.g., `http://192.168.1.42:8080`) to copy it.
+4. Open that URL in **Safari** (or any mobile browser) and optionally add it to your Home Screen.
 
-> **Interface volontairement épurée sur iPad** : pour limiter les erreurs en live, la télécommande affiche les faders, VU-mètres, Mute/Solo, Gain, Pan, Inversion de phase (`Ø`), EQ 5 bandes, envois Aux, bypass/paramètres d'inserts, lecteur audio, **Lock**, **Mute Groups (`MG1–4`)**, bandeau **DCA** repliable et sélecteur de **Scènes**. Les réglages de structure (mono/stéréo, routages matériels I/O et ports MIDI) restent sur la console principale.
+> **Minimalist live layout on iPad**: to reduce accidental changes during a show, the remote exposes faders, VU meters, Mute/Solo, Gain, Pan, Phase Invert (`Ø`), 5-band EQ, Aux sends, insert bypass/parameters, audio player, **Lock**, **Mute Groups (`MG1–4`)**, collapsible **DCA** bar, and **Scene** recall. Structural controls (mono/stereo splitting, hardware I/O routing, and MIDI port selectors) stay on the main console.
 
-En cas de souci d'accès, vérifiez que le pare-feu macOS/Linux autorise les connexions entrantes sur le port `8080` (TCP) et `9000` (UDP).
+If your device cannot connect, make sure your macOS/Linux firewall allows incoming traffic on TCP port `8080` and UDP port `9000`.
 
 ---
 
-## 2. Référence OSC (UDP port `9000`)
+## 2. OSC Reference (UDP Port `9000`)
 
-Les numéros de tranches sont **1-indexés** :
-- `1..16` : tranches d'entrée (`IN`)
-- `17..24` : bus auxiliaires (`AUX`)
-- `25` ou `master` : bus Master
+Strip numbers are **1-indexed**:
+- `1..16`: Input strips (`IN`)
+- `17..24`: Aux buses (`AUX`)
+- `25` or `master`: Master bus
 
-### Tranches
+### Strips
 
-| Adresse OSC | Valeur (`float`) | Effet |
+| OSC Address | Value (`float`) | Action |
 | --- | --- | --- |
-| `/strip/{n}/volume` | `0.0` à `1.0` | Fader linéarisé de `-60 dB` à `+12 dB` |
-| `/strip/{n}/volume_db` | `-60.0` à `+12.0` | Fader direct en dB |
-| `/strip/{n}/gain` | `-12.0` à `+24.0` | Gain d'entrée en dB (Inputs) |
-| `/strip/{n}/mute` | `> 0.5` = ON | Active / désactive le Mute |
-| `/strip/{n}/solo` | `> 0.5` = ON | Active / désactive le Solo (hors Master) |
-| `/strip/{n}/aux/{1..8}` | `0.0` à `1.0` | Niveau d'envoi vers le bus Aux `1..8` |
-| `/strip/{n}/eq/{band}` | `-15.0` à `+15.0` | Gain EQ en dB (`band` = `low`, `low_mid`, `mid`, `high_mid`, `high`) |
+| `/strip/{n}/volume` | `0.0` to `1.0` | Linearized fader from `-60 dB` to `+12 dB` |
+| `/strip/{n}/volume_db` | `-60.0` to `+12.0` | Direct fader level in dB |
+| `/strip/{n}/gain` | `-12.0` to `+24.0` | Input gain in dB (Inputs) |
+| `/strip/{n}/mute` | `> 0.5` = ON | Toggle strip Mute |
+| `/strip/{n}/solo` | `> 0.5` = ON | Toggle strip Solo (non-Master) |
+| `/strip/{n}/aux/{1..8}` | `0.0` to `1.0` | Send level to Aux bus `1..8` |
+| `/strip/{n}/eq/{band}` | `-15.0` to `+15.0` | EQ gain in dB (`band` = `low`, `low_mid`, `mid`, `high_mid`, `high`) |
 
-Exemples :
-- `/strip/1/volume 0.833` → met `IN 1` à `0 dB`
-- `/strip/master/volume_db -3.0` → met le Master à `-3.0 dB`
-- `/strip/2/eq/mid 2.5` → +2.5 dB à 1 kHz sur `IN 2`
-- `/strip/4/aux/1 0.6` → envoie `IN 4` à 60 % vers Aux 1
+Examples:
+- `/strip/1/volume 0.833` → sets `IN 1` to `0 dB`
+- `/strip/master/volume_db -3.0` → sets Master to `-3.0 dB`
+- `/strip/2/eq/mid 2.5` → boosts `IN 2` at 1 kHz by `+2.5 dB`
+- `/strip/4/aux/1 0.6` → sends `IN 4` to Aux 1 at `60%`
 
-### Lecteur MP3 / WAV
+### MP3 / WAV Player
 
-| Adresse OSC | Effet |
+| OSC Address | Action |
 | --- | --- |
-| `/player/play` | Lance la lecture |
-| `/player/pause` | Met en pause |
-| `/player/stop` | Stoppe et remet au début |
+| `/player/play` | Start playback |
+| `/player/pause` | Pause playback |
+| `/player/stop` | Stop and rewind |
 
 ---
 
-## 3. Raccourcis clavier (Console principale)
+## 3. Keyboard Shortcuts (Main Console)
 
-| Touche | Action |
+| Key | Action |
 | --- | --- |
-| `1` à `9` | Rappelle instantanément la scène `1` à `9` *(inactif si la console est verrouillée ou si le curseur est dans un champ texte)* |
+| `1` – `9` | Instantly recall Scene `1` – `9` *(disabled when console is locked or a text input is focused)* |

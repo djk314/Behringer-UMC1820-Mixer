@@ -1,6 +1,6 @@
 # UMC1820 Studio Mixer
 
-Console de mixage logicielle multi-plateforme (**Rust + egui + CoreAudio / ALSA**) conçue pour la **Behringer UMC1820** et toute interface audio CoreAudio / ALSA / JACK, accompagnée d'une **console Web interactive** (React / TypeScript / Web Audio) et d'une **télécommande tactile iPad / mobile** (WebSocket + OSC).
+Cross-platform software mixing console (**Rust + egui + CoreAudio / ALSA**) built for the **Behringer UMC1820** and any CoreAudio / ALSA / JACK audio interface, paired with an **interactive Web console** (React / TypeScript / Web Audio) and a **touch iPad / mobile remote** (WebSocket + OSC).
 
 > **Created by Kapi**
 
@@ -8,63 +8,63 @@ Console de mixage logicielle multi-plateforme (**Rust + egui + CoreAudio / ALSA*
 
 ## Documentation
 
-L'application proposant de nombreuses fonctions live et studio, la documentation est découpée en guides courts :
+As the console grows with live-sound and studio tools, documentation is split into concise guides:
 
-- **[Guide utilisateur complet (`docs/USER_GUIDE.md`)](docs/USER_GUIDE.md)** — Architecture des tranches, chaîne du signal, EQ 5 bandes, Dynamique intégrée (HPF / Gate / Compresseur), Aux Pre/Post, Mute Groups, DCA, Scènes, RTA, Délai d'alignement, Limiteur Master, Enregistrement WAV, Verrouillage console, Plugins AU/VST3/VST2, MIDI et fichiers `.umcset`.
-- **[Télécommande iPad, OSC & raccourcis (`docs/REMOTE_AND_OSC.md`)](docs/REMOTE_AND_OSC.md)** — Connexion Wi-Fi iPad/mobile (`port 8080`), adresses OSC UDP (`port 9000`) et raccourcis clavier.
-- **[README du crate Rust (`rust-umc1820-mixer/README.md`)](rust-umc1820-mixer/README.md)** — Détails techniques et compilation autonome de la console native.
+- **[User Guide (`docs/USER_GUIDE.md`)](docs/USER_GUIDE.md)** — Strip architecture, signal flow, 5-band EQ, built-in dynamics (HPF / Gate / Compressor), Pre/Post Aux, Mute Groups, DCA, Scenes, RTA, Alignment Delay, Master Safety Limiter, WAV Recording, Console Lock, AU/VST3/VST2 plugins, MIDI, and `.umcset` sets.
+- **[iPad Remote, OSC & Shortcuts (`docs/REMOTE_AND_OSC.md`)](docs/REMOTE_AND_OSC.md)** — Wi-Fi iPad/mobile setup (`port 8080`), UDP OSC address reference (`port 9000`), and keyboard shortcuts.
+- **[Native Rust Crate README (`rust-umc1820-mixer/README.md`)](rust-umc1820-mixer/README.md)** — Standalone build notes and architecture summary for the native console.
 
-## Fonctionnalités principales
+## Key Features
 
-### Console & routage
-- **Jusqu'à 16 tranches d'entrée** : 8 paires stéréo commutables à la volée en 16 tranches mono indépendantes, avec sélecteur d'entrée physique (`In 1..N`, paire stéréo ou `None / Synth`), sortie directe (`To Master`, `Out 1..N` ou `None`), réordonnancement gauche/droite (`◀` / `▶`) et vue par banques (`1–8`, `9–16`, `All`).
-- **Bus Auxiliaires (4 stéréo ↔ 8 mono)** : commutables par paire ou globalement, avec sélecteur de sortie physique et bascule **Pre-Fader / Post-Fader (`PRE` / `PST`)** par bus (retours scène vs effets).
-- **Tranche Master** : sommation principale, sortie physique, 5 inserts, EQ 5 bandes, Mute, Fader, VU-mètre stéréo, délai d'alignement et limiteur de sécurité (**sans Gain, sans Solo, sans Aux**).
-- **Matrice de routage** (console Web) : vue tabulaire complète des départs Aux, du mode Pre/Post et des délais par bus.
+### Console & Routing
+- **Up to 16 Input Strips**: 8 stereo pairs switchable on the fly into 16 independent mono strips, with hardware input selector (`In 1..N`, stereo pairs, or `None / Synth`), direct output routing (`To Master`, `Out 1..N`, or `None`), left/right strip reordering (`◀` / `▶`), and bank switching (`1–8`, `9–16`, `All`).
+- **Aux Buses (4 Stereo ↔ 8 Mono)**: Switchable per pair or globally, with hardware output routing and a per-bus **Pre-Fader / Post-Fader (`PRE` / `PST`)** toggle (stage monitors vs. effects).
+- **Master Strip**: Main summing bus, hardware output selector, 5 inserts, 5-band EQ, Mute, Fader, stereo VU meter, alignment delay, and safety limiter (**no Gain, no Solo, no Aux sends**).
+- **Routing Matrix** (Web console): Full tabular view of Aux sends, Pre/Post mode, and per-bus output delay.
 
-### Traitement audio & outils live
-- **Pan stéréo** (`-100 % L` à `+100 % R`) sur les tranches Input et Aux (loi de puissance constante en Rust / `StereoPannerNode` en Web Audio).
-- **Inversion de phase (`Ø`)** sur chaque tranche d'entrée.
-- **Dynamique intégrée par tranche (`DYN`)** sans consommer les 5 slots d'inserts :
-  - **HPF (coupe-bas)** : 20–400 Hz
-  - **Noise Gate** : seuil `-72..0 dB`, release `10–500 ms` + témoin ouvert/fermé
-  - **Compresseur** : seuil `-48..0 dB`, ratio `1:1..12:1`, attack `1–100 ms`, release `20–600 ms`, makeup `0–18 dB` + lecture de réduction de gain (GR)
-- **EQ 5 bandes** : 80 Hz (Low Shelf), 400 Hz, **1 kHz (Mid central)**, 2.5 kHz et 10 kHz (High Shelf).
-- **4 Mute Groups (`MG1`–`MG4`)** : coupure instantanée de groupes de tranches (badge `M1..M4` et témoin `MG MUTE`).
-- **4 groupes DCA/VCA (`DCA 1`–`DCA 4`)** : bandeau repliable avec fader (`-60..+12 dB`) et Mute par groupe.
-- **Scènes instantanées** : sauvegarder, rappeler, mettre à jour et supprimer des snapshots du mix (raccourcis clavier `1`–`9` et rappel depuis la télécommande iPad).
-- **Analyseur de spectre RTA temps réel** : 64 bandes log en Web Audio (Canvas 2D) et 32 bandes Goertzel en Rust (egui), avec peak hold et fréquence dominante.
-- **Délai d'alignement de sortie** (`0–100 ms`, conversion en mètres affichée) sur les bus Aux et le Master.
-- **Limiteur de sécurité brickwall sur le Master** : activation et plafond réglable (`-12..0 dB`, défaut `-0.5 dB`).
-- **Enregistrement live WAV stéréo du Master** : capture PCM 16 bits directe (téléchargement navigateur côté Web, écriture threadée non bloquante côté Rust).
-- **Verrouillage console (`Lock`)** : bloque les clics accidentels sur les faders, mutes, solos, réglages et routages pendant le live.
+### Audio Processing & Live Tools
+- **Stereo Pan** (`L100` to `R100`) on Input and Aux strips (equal-power law in Rust / `StereoPannerNode` in Web Audio).
+- **Phase Invert (`Ø`)** on every input strip.
+- **Built-in Strip Dynamics (`DYN`)** without using any of the 5 insert slots:
+  - **HPF (High-Pass Filter)**: `20–400 Hz`
+  - **Noise Gate**: threshold `-72..0 dB`, release `10–500 ms` with open/closed indicator
+  - **Compressor**: threshold `-48..0 dB`, ratio `1:1..12:1`, attack `1–100 ms`, release `20–600 ms`, makeup `0–18 dB` with live gain-reduction (GR) readout
+- **5-Band EQ**: `80 Hz` (Low Shelf), `400 Hz`, **`1 kHz` (center Mid knob)**, `2.5 kHz`, and `10 kHz` (High Shelf).
+- **4 Mute Groups (`MG1`–`MG4`)**: Instant muting of assigned strips (`M1..M4` badges and `MG MUTE` indicator).
+- **4 DCA / VCA Groups (`DCA 1`–`DCA 4`)**: Collapsible bar with level sliders (`-60..+12 dB`) and mutes per group.
+- **Scene Snapshots**: Save, recall, update, and delete full mix snapshots (keyboard shortcuts `1`–`9` and remote recall from iPad).
+- **Real-Time RTA Spectrum Analyzer**: 64-band log-frequency Canvas 2D analyzer (Web) and 32-band Goertzel analyzer (Rust/egui) with peak hold and dominant frequency readout.
+- **Output Alignment Delay** (`0–100 ms`, with acoustic distance in meters) on Aux and Master buses.
+- **Master Safety Brickwall Limiter**: Toggleable limiter with adjustable ceiling (`-12.0..0.0 dB`, default `-0.5 dB`).
+- **Live Stereo Master WAV Recording**: Direct 16-bit PCM capture (browser download on Web, lock-free background writer thread in Rust).
+- **Console Lock (`Lock` / `LOCKED`)**: Prevents accidental clicks on faders, mutes, solos, knobs, routing, and scenes during live shows.
 
-### Plugins, MIDI, lecteur & sauvegarde
-- **5 emplacements d'insert max par tranche** : Apple AudioUnit (`aufx`, `aumf`, `aumu` sur macOS), VST3 et VST2 (macOS & Linux) avec ouverture de la fenêtre graphique native (`NSView` / Cocoa / X11).
-- **Entrées MIDI temps réel (CoreMIDI / ALSA)** : sélection du port MIDI et du canal (`OFF`, `OMNI`, `CH 1–16`) par tranche d'entrée.
-- **Lecteur MP3 / WAV intégré** : lecture, pause, stop, barre de progression, boucle, volume et routage vers le Master ou n'importe quelle tranche d'entrée.
-- **Sauvegarde `.umcset` (format v5)** : sauvegarde JSON complète avec rétrocompatibilité pour les anciens sets (v1–v4).
+### Plugins, MIDI, Player & Presets
+- **Up to 5 Insert Slots per Strip**: Apple AudioUnit (`aufx`, `aumf`, `aumu` on macOS), VST3, and VST2 (macOS & Linux) with native GUI windows (`NSView` / Cocoa / X11).
+- **Real-Time MIDI Inputs (CoreMIDI / ALSA)**: Per-strip MIDI device selector and channel filter (`OFF`, `OMNI`, `CH 1–16`).
+- **Built-in MP3 / WAV Player**: Play / Pause / Stop, seek bar, loop toggle, gain, and routing to Master or any input strip.
+- **`.umcset` Set Files (v5)**: Full JSON save/load with backward compatibility for legacy v1–v4 sets.
 
-## Démarrage rapide
+## Quick Start
 
-### Application native Rust — macOS (CoreAudio + AU / VST3 / VST2)
-Prérequis : **Rust (`rustc >= 1.88`)** et **Xcode Command Line Tools** (`xcode-select --install`).
+### Native Rust Console — macOS (CoreAudio + AU / VST3 / VST2)
+Requirements: **Rust (`rustc >= 1.88`)** and **Xcode Command Line Tools** (`xcode-select --install`).
 
 ```bash
 cd rust-umc1820-mixer
 
-# Vérifier la compilation, les tests et le lint
+# Verify compilation, unit tests, and lints
 cargo check && cargo test && cargo clippy -- -D warnings
 
-# Lancer directement en mode release
+# Run directly in release mode
 cargo run --release
 
-# Ou générer le bundle macOS .app avec icône
+# Or build a standalone macOS .app bundle with AppIcon.icns
 chmod +x build_macos_app.sh && ./build_macos_app.sh
-# (ajouter --universal pour Apple Silicon + Intel)
+# (pass --universal for Apple Silicon + Intel)
 ```
 
-### Application native Rust — Linux (ALSA / PipeWire-JACK + VST3 / VST2)
+### Native Rust Console — Linux (ALSA / PipeWire-JACK + VST3 / VST2)
 ```bash
 # Ubuntu / Debian / Mint / Pop!_OS
 sudo apt update && sudo apt install -y build-essential pkg-config libasound2-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev zenity
@@ -79,22 +79,22 @@ cd rust-umc1820-mixer
 cargo run --release
 ```
 
-### Console Web interactive (aperçu React / Web Audio)
+### Interactive Web Console (React / Web Audio Preview)
 ```bash
 npm install
 npm run dev
 ```
 
-## Structure du dépôt
+## Repository Structure
 
 ```text
 .
 ├── docs/
-│   ├── USER_GUIDE.md          # Guide utilisateur complet
-│   └── REMOTE_AND_OSC.md      # Télécommande iPad, OSC & raccourcis
-├── rust-umc1820-mixer/        # Console native Rust (eframe/egui + cpal)
-│   ├── src/audio/             # Moteur temps réel, DSP, MIDI, lecteur, plugins
-│   ├── src/remote/            # Serveur HTTP/WebSocket iPad + OSC UDP
-│   └── src/ui/                # Interface egui, éditeurs natifs, dialogues
-└── src/                       # Console Web interactive & explorateur du projet Rust
+│   ├── USER_GUIDE.md          # Complete user guide
+│   └── REMOTE_AND_OSC.md      # iPad remote, OSC reference & shortcuts
+├── rust-umc1820-mixer/        # Native Rust console (eframe/egui + cpal)
+│   ├── src/audio/             # Real-time engine, DSP, MIDI, player, plugin host
+│   ├── src/remote/            # HTTP/WebSocket iPad server + UDP OSC
+│   └── src/ui/                # egui console UI, native editors, file dialogs
+└── src/                       # Interactive Web console & Rust code explorer
 ```
