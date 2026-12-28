@@ -2,53 +2,80 @@
 
 Cross-platform software mixing console (macOS & Linux) compatible with **Behringer UMC1820** and **any CoreAudio / ALSA / JACK audio interface**.
 
-## Mixer Architecture
-- **Up to 16 Input Strips (8 Stereo pairs ↔ 16 Mono)** : Hardware input selector at the top of each strip (`In 1..N` mono, stereo pairs, or `None / Synth`), direct output selector (`To Master`, `Out 1..N`, or `None`), rotary Gain (-12 to +24 dB), up to 5 insert slots (Apple AU / VST3 / VST2), **5-Band EQ** with centered **Mid (1 kHz)** knob (80 Hz, 400 Hz, 1 kHz, 2.5 kHz, 10 kHz), Aux sends, Solo & Mute, Fader and Peak/RMS VU meter, plus left/right strip reordering.
-- **Stereo or Split Mono Aux Buses** : 4 stereo pairs (`1/2`, `3/4`, `5/6`, `7/8`) switchable on the fly into **8 independent Mono buses** (per pair or globally), with hardware output selector (`Out 1..N`, `Out 1/2..`, `To Master`, or `None`).
-- **1 Master Strip** : Hardware output selector at the top, 5 inserts, 5-band EQ, Mute, Fader, and stereo VU meter (**no Gain, no Solo, no Aux sends**).
-- **Built-in MP3 / WAV Player** : Load `.mp3` / `.wav` files, Play / Pause / Stop, seek bar, loop toggle, level, and routing to Master or any input strip.
-- **Save & Load Set (`.umcset`)** : Full JSON save/restore of strips, gains, EQ, I/O routing, Aux modes, player state, and plugins + parameters.
+> **Created by Kapi**
 
-## Native Plugin GUIs & MIDI Synths
-- **Apple AudioUnit (macOS)** : System scan via `AudioComponentFindNext` (`aufx`, `aumf` & `aumu` instruments), native Cocoa UI (`kAudioUnitProperty_CocoaUI` or `CoreAudioKit::AUGenericView`) and MIDI routing via `MusicDeviceMIDIEvent`.
-- **VST3 (macOS & Linux)** : Full COM hosting (`IComponent`, `IAudioProcessor`, `IEditController`, `IPlugView`, `IPlugFrame`) with MIDI support (`IEventList` + `IMidiMapping`) and native `NSView` / X11 window.
-- **VST2 (macOS & Linux)** : C-ABI hosting (`AEffect`, `effProcessEvents` MIDI, `effEditOpen` / `effEditIdle`) with native GUI window.
-- **Real-Time MIDI Inputs (CoreMIDI / ALSA)** : Per-input-strip MIDI device selector (`All`, `None`, or specific port) and channel filter (`OFF`, `OMNI`, `Channel 1–16`).
+---
+
+## Mixer Architecture
+- **Up to 16 Input Strips (8 Stereo pairs ↔ 16 Mono)** : Hardware input selector (`In 1..N`, stereo pairs, or `None / Synth`), direct output selector (`To Master`, `Out 1..N`, or `None`), left/right reordering (`◀` / `▶`), bank view (`1–8`, `9–16`, `All`), rotary Gain (`-12` to `+24 dB`), **Stereo Pan (`L..C..R`)**, **Phase Invert (`Ø`)**, up to 5 insert slots (AU / VST3 / VST2), **5-Band EQ** with centered **Mid (1 kHz)** knob (`80 Hz`, `400 Hz`, `1 kHz`, `2.5 kHz`, `10 kHz`), Aux sends, Solo & Mute, Fader, and Peak/RMS VU meter.
+- **Stereo or Split Mono Aux Buses (4 Stereo ↔ 8 Mono)** : Switchable on the fly per pair or globally, with hardware output routing, **Stereo Pan**, **Pre-Fader / Post-Fader (`PRE` / `PST`)** toggle per bus (default: `Aux 1–4` Pre, `Aux 5–8` Post), and output alignment delay.
+- **1 Master Strip** : Hardware output selector, 5 inserts, 5-band EQ, Mute, Fader, stereo VU meter, alignment delay, and safety limiter (**no Gain, no Solo, no Aux sends**).
+
+## Live-Sound DSP & Workflow
+- **Built-in Strip Dynamics (`DYN`)** — zero insert slots consumed:
+  - **HPF**: `20–400 Hz`
+  - **Noise Gate**: threshold `-72..0 dB`, release `10–500 ms`, open/closed indicator
+  - **Compressor**: threshold `-48..0 dB`, ratio `1:1..12:1`, attack `1–100 ms`, release `20–600 ms`, makeup `0–18 dB`, live GR readout
+- **Mute Groups (`MG1`–`MG4`)** : Per-strip assignment badges and instant group mute toggles (`MG MUTE` indicator).
+- **DCA / VCA Groups (`DCA 1`–`DCA 4`)** : Collapsible bar with level sliders (`-60..+12 dB`) and mutes multiplying assigned strips without moving their faders.
+- **Scene Snapshots** : Save, recall, update, and delete full mix snapshots (keyboard shortcuts `1`–`9` when unlocked and not typing; also recallable from the iPad remote).
+- **Real-Time RTA Spectrum Analyzer** : 32-band log-spaced Goertzel analyzer on the Master bus (`20 Hz – 20 kHz`) with peak hold and dominant frequency readout.
+- **Output Alignment Delay (`0–100 ms`)** : Per Aux and Master bus, with acoustic distance readout (`m`).
+- **Master Safety Brickwall Limiter** : Toggleable limiter with adjustable ceiling (`-12.0` to `0.0 dB`, default `-0.5 dB`).
+- **Live Stereo Master WAV Recording** : Lock-free ring buffer feeding a background thread writing 16-bit PCM WAV files (`REC WAV`).
+- **Console Lock (`Lock` / `LOCKED`)** : Disables faders, mutes, solos, knobs, routing, MIDI, insert bypass, and scene recall to prevent accidental live clicks.
+
+## Signal Flow
+```text
+Input -> Gain -> Ø Phase -> HPF/Gate/Comp -> Inserts (5) -> 5-Band EQ
+      -> [Pre-Fader Aux tap] -> Fader x DCA -> [Post-Fader Aux tap] -> Pan -> Output / Master
+Aux / Master -> Alignment Delay (0–100 ms) -> [Master Safety Limiter + RTA + WAV Rec] -> Hardware Out
+```
+
+## Plugins, MIDI, Player & Sets
+- **Apple AudioUnit (macOS)** : `AudioComponentFindNext` (`aufx`, `aumf`, `aumu`), native Cocoa UI (`kAudioUnitProperty_CocoaUI` / `AUGenericView`), MIDI via `MusicDeviceMIDIEvent`.
+- **VST3 (macOS & Linux)** : COM hosting (`IComponent`, `IAudioProcessor`, `IEditController`, `IPlugView`, `IPlugFrame`), MIDI (`IEventList` + `IMidiMapping`), native `NSView` / X11 GUI.
+- **VST2 (macOS & Linux)** : C-ABI hosting (`AEffect`, `effProcessEvents`, `effEditOpen` / `effEditIdle`), native GUI window.
+- **Real-Time MIDI Inputs (CoreMIDI / ALSA)** : Per-strip device selector (`All`, `None`, or specific port) and channel filter (`OFF`, `OMNI`, `CH 1–16`).
+- **Built-in MP3 / WAV Player** : Play / Pause / Stop, seek, loop, gain, routing to Master or any input strip.
+- **Save & Load Set (`.umcset`, v5)** : Complete JSON persistence (strips, dynamics, Mute Groups, DCA, scenes, Aux Pre/Post, limiter, I/O routing, plugins + params, player state). Fully backward-compatible with older v1–v4 set files via `#[serde(default)]`.
 
 ## iPad / Mobile Web Remote (WebSocket + OSC)
-- **Built-in Server (`port 8080`)** : On launch, open the `iPad / OSC` menu to view or copy the local URL (e.g. `http://192.168.1.42:8080`). Open it in **Safari on iPad or mobile** (on the same Wi-Fi) for real-time touch faders, VU meters, Mute/Solo, Gain, 5-band EQ, Aux sends, insert controls, and MP3/WAV player.
-- **Lightweight UDP OSC Server (`port 9000`)** : Compatible with TouchOSC / Lemur (`/strip/{1..25}/volume` 0..1, `/volume_db`, `/gain`, `/mute`, `/solo`, `/aux/{1..8}`, `/eq/{low|low_mid|mid|high_mid|high}`, `/player/{play|pause|stop}`).
+- **Built-in HTTP/WebSocket Server (`port 8080`, fallback `8080–8090`)** : Open the `iPad / OSC` menu to view/copy the local URL (e.g. `http://192.168.1.42:8080`) and open it in Safari on iPad/phone. Includes faders, VU meters, Gain, Pan, `Ø` Phase, EQ, Aux sends, inserts, player, **Lock**, **MG1–4**, **DCA 1–4**, and **Scene recall** (keeps structural mono/stereo, I/O, and MIDI selectors hidden for live safety).
+- **UDP OSC Server (`port 9000`, fallback `9000–9010`)** :
+  - `/strip/{1..25|master}/volume` (`0..1`), `/volume_db` (`-60..12`), `/gain` (`-12..24`)
+  - `/strip/{1..25|master}/mute` (`>0.5`), `/solo` (`>0.5`)
+  - `/strip/{1..25|master}/aux/{1..8}` (`0..1`)
+  - `/strip/{1..25|master}/eq/{low|low_mid|mid|high_mid|high}` (`-15..15`)
+  - `/player/play`, `/player/pause`, `/player/stop`
 
-## Building a macOS `.app` Bundle (with App Icon)
-1. Install or update Rust (**rustc >= 1.88 required**) :
-   ```bash
-   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-   rustup update stable
-   ```
-2. Ensure Xcode Command Line Tools are installed: `xcode-select --install`
-3. Build the standalone macOS `.app` bundle (includes `AppIcon.icns` from `assets/AppIcon.iconset`):
-   ```bash
-   chmod +x build_macos_app.sh
-   ./build_macos_app.sh
-   ```
-   *(Pass `--universal` to create a Universal Apple Silicon + Intel `.app`.)*
-4. Launch `dist/UMC1820 Studio Mixer.app` or drag it to `/Applications`.
+## Build & Verify
 
-## Building on Linux (ALSA / PipeWire-JACK + VST3/VST2)
-1. Install required system libraries:
-   - **Ubuntu / Debian / Mint / Pop!_OS**:
-     ```bash
-     sudo apt update && sudo apt install -y build-essential pkg-config libasound2-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev zenity
-     ```
-   - **Fedora / RHEL**:
-     ```bash
-     sudo dnf install -y gcc pkgconf-pkg-config alsa-lib-devel gtk3-devel zenity
-     ```
-   - **Arch / Manjaro**:
-     ```bash
-     sudo pacman -S --needed base-devel pkgconf alsa-lib gtk3 zenity
-     ```
-2. Build and run:
-   ```bash
-   cargo run --release
-   ```
+### macOS (`.app` bundle with App Icon)
+Requirements: **Rust (`rustc >= 1.88`)** and **Xcode Command Line Tools** (`xcode-select --install`).
+
+```bash
+# Check, test, and lint
+cargo check && cargo test && cargo clippy -- -D warnings
+
+# Run directly in release mode
+cargo run --release
+
+# Build standalone macOS .app bundle
+chmod +x build_macos_app.sh && ./build_macos_app.sh
+# Add --universal for Apple Silicon + Intel
+```
+
+### Linux (ALSA / PipeWire-JACK + VST3 / VST2)
+```bash
+# Ubuntu / Debian / Mint / Pop!_OS
+sudo apt update && sudo apt install -y build-essential pkg-config libasound2-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev zenity
+
+# Fedora / RHEL
+sudo dnf install -y gcc pkgconf-pkg-config alsa-lib-devel gtk3-devel zenity
+
+# Arch / Manjaro
+sudo pacman -S --needed base-devel pkgconf alsa-lib gtk3 zenity
+
+cargo run --release
+```
