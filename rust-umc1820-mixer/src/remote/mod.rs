@@ -1,4 +1,6 @@
-use crate::audio::state::{NUM_AUX_STRIPS, NUM_INPUT_STRIPS, TOTAL_STRIPS};
+use crate::audio::state::{
+    StripDynamicsParams, NUM_AUX_STRIPS, NUM_INPUT_STRIPS, NUM_MUTE_GROUPS, TOTAL_STRIPS,
+};
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -16,6 +18,19 @@ pub enum RemoteCommand {
     RequestState,
     SetVolume { strip: usize, volume_db: f32 },
     SetGain { strip: usize, gain_db: f32 },
+    SetPhaseInvert { strip: usize, inverted: bool },
+    SetPan { strip: usize, pan: f32 },
+    SetDelayMs { strip: usize, delay_ms: f32 },
+    SetDynamics { strip: usize, dynamics: StripDynamicsParams },
+    SetStripMuteGroups { strip: usize, mute_groups: [bool; NUM_MUTE_GROUPS] },
+    SetStripDcaGroup { strip: usize, dca_group: Option<u8> },
+    SetAuxPreFader { aux_idx: usize, pre_fader: bool },
+    ToggleMuteGroup { group: usize, active: bool },
+    SetDcaLevel { dca: usize, level_db: f32 },
+    SetDcaMute { dca: usize, mute: bool },
+    SetMasterLimiter { enabled: bool, ceiling_db: f32 },
+    RecallScene { index: usize },
+    SetLock { locked: bool },
     SetMute { strip: usize, mute: bool },
     SetSolo { strip: usize, solo: bool },
     ClearAllSolo,

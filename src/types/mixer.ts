@@ -37,6 +37,66 @@ export interface FiveBandEq {
   bypassed: boolean;
 }
 
+export interface StripDynamics {
+  hpfEnabled: boolean;
+  hpfFreqHz: number;       // 20 .. 400 Hz
+  gateEnabled: boolean;
+  gateThresholdDb: number; // -72 .. 0 dB
+  gateReleaseMs: number;   // 10 .. 500 ms
+  compEnabled: boolean;
+  compThresholdDb: number; // -48 .. 0 dB
+  compRatio: number;       // 1 .. 12 : 1
+  compAttackMs: number;    // 1 .. 100 ms
+  compReleaseMs: number;   // 20 .. 600 ms
+  compMakeupDb: number;    // 0 .. 18 dB
+}
+
+export interface MasterLimiterConfig {
+  enabled: boolean;
+  ceilingDb: number; // -12 .. 0 dB (default -0.5)
+}
+
+export type MuteGroupsTuple = [boolean, boolean, boolean, boolean];
+export type DcaLevelsTuple = [number, number, number, number];
+export type DcaMutesTuple = [boolean, boolean, boolean, boolean];
+export type AuxPreFaderTuple = [
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+];
+
+export interface MixerSceneStripSnapshot {
+  id: string;
+  volumeDb: number;
+  gainDb: number;
+  pan: number;
+  phaseInvert: boolean;
+  mute: boolean;
+  solo: boolean;
+  eq: FiveBandEq;
+  dynamics: StripDynamics;
+  auxSends: AuxSendsTuple;
+  muteGroups: MuteGroupsTuple;
+  dcaGroup: number | null;
+  outputDelayMs: number;
+}
+
+export interface MixerScene {
+  id: string;
+  name: string;
+  strips: MixerSceneStripSnapshot[];
+  auxPreFader: AuxPreFaderTuple;
+  muteGroupsActive: MuteGroupsTuple;
+  dcaLevelsDb: DcaLevelsTuple;
+  dcaMutes: DcaMutesTuple;
+  masterLimiter: MasterLimiterConfig;
+}
+
 export type InputSourceKind =
   | 'none'
   | 'kick_groove'
@@ -104,6 +164,18 @@ export interface StripState {
   outputRoute: HardwareOutputRoute;
   /** Rotary Gain (-12 dB .. +24 dB). Not rendered/active on Master strip. */
   gainDb: number;
+  /** Phase invert (Ø) on input strips. */
+  phaseInvert: boolean;
+  /** Stereo Pan (-1.0 Left .. 0.0 Center .. +1.0 Right). */
+  pan: number;
+  /** Built-in HPF, Noise Gate & Compressor per strip. */
+  dynamics: StripDynamics;
+  /** Membership in Mute Groups MG1..MG4. */
+  muteGroups: MuteGroupsTuple;
+  /** Optional DCA/VCA group assignment (0..3 or null). */
+  dcaGroup: number | null;
+  /** Output alignment delay in ms (0..100 ms) — Aux & Master strips. */
+  outputDelayMs: number;
   /** MIDI Input device routing ('all' | 'none' | portName) — Input strips only. */
   midiDevice: string;
   /** MIDI Channel routing (null = Off, 0 = Omni, 1..16 = Channel) — Input strips only. */
@@ -128,6 +200,12 @@ export interface MixerSetSnapshot {
   version: number;
   inputPairStereo?: InputPairStereoState;
   auxPairStereo: AuxPairStereoState;
+  auxPreFader?: AuxPreFaderTuple;
+  muteGroupsActive?: MuteGroupsTuple;
+  dcaLevelsDb?: DcaLevelsTuple;
+  dcaMutes?: DcaMutesTuple;
+  scenes?: MixerScene[];
+  masterLimiter?: MasterLimiterConfig;
   inputOrder?: number[];
   bufferFrames?: AudioBufferLatencyPreset;
   strips: StripState[];
@@ -149,6 +227,8 @@ export interface MeterLevel {
   rmsDbL: number;
   rmsDbR: number;
   clip: boolean;
+  gateClosed?: boolean;
+  compGrDb?: number;
 }
 
 export const MAX_INSERTS_PER_STRIP = 5;
@@ -156,6 +236,44 @@ export const MAX_INPUT_PAIRS = 8;
 export const NUM_INPUT_STRIPS = MAX_INPUT_PAIRS * 2;
 export const MAX_AUX_PAIRS = 4;
 export const NUM_AUX_BUSES = 8;
+export const NUM_MUTE_GROUPS = 4;
+export const NUM_DCA_GROUPS = 4;
+
+export const DEFAULT_AUX_PRE_FADER: AuxPreFaderTuple = [
+  true,
+  true,
+  true,
+  true,
+  false,
+  false,
+  false,
+  false,
+];
+
+export const DEFAULT_MUTE_GROUPS: MuteGroupsTuple = [false, false, false, false];
+export const DEFAULT_DCA_LEVELS_DB: DcaLevelsTuple = [0, 0, 0, 0];
+export const DEFAULT_DCA_MUTES: DcaMutesTuple = [false, false, false, false];
+
+export function createDefaultDynamics(): StripDynamics {
+  return {
+    hpfEnabled: false,
+    hpfFreqHz: 80,
+    gateEnabled: false,
+    gateThresholdDb: -45,
+    gateReleaseMs: 120,
+    compEnabled: false,
+    compThresholdDb: -18,
+    compRatio: 3,
+    compAttackMs: 10,
+    compReleaseMs: 120,
+    compMakeupDb: 0,
+  };
+}
+
+export const DEFAULT_MASTER_LIMITER: MasterLimiterConfig = {
+  enabled: true,
+  ceilingDb: -0.5,
+};
 
 export const PLUGIN_CATALOG: PluginDescriptor[] = [
   {
@@ -241,4 +359,10 @@ export function formatOutputRouteLabel(route: HardwareOutputRoute): string {
   if (route.kind === 'master') return 'To Master';
   if (route.kind === 'mono') return `Output Out ${route.channel + 1}`;
   return `Output Out ${route.channel + 1}/${route.channel + 2}`;
+}
+
+export function formatPanLabel(pan: number): string {
+  if (Math.abs(pan) < 0.03) return 'C';
+  const pct = Math.round(Math.abs(pan) * 100);
+  return pan < 0 ? `L${pct}` : `R${pct}`;
 }

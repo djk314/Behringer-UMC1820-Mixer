@@ -1,26 +1,61 @@
-use super::dsp::{db_to_linear, BallisticMeter, FiveBandEqProcessor};
+use super::dsp::{
+    db_to_linear, BallisticMeter, FiveBandEqProcessor, SafetyLimiter, SpectrumAnalyzer,
+    StereoDelayLine, StripDynamicsProcessor,
+};
 use super::player::DecodedAudioTrack;
 use super::plugin_host::{HostedPlugin, StripInsertRack};
 use super::state::{
-    InputSourceRoute, MeterFrame, MidiMessage, MidiPortFilter, MixerCommand, OutputTargetRoute,
-    PlayerProgress, StripKind, StripState, MAX_AUX_PAIRS, MAX_INPUT_PAIRS, MAX_INSERTS_PER_STRIP,
-    NUM_AUX_STRIPS, NUM_INPUT_STRIPS, TOTAL_STRIPS,
+    default_aux_pre_fader, InputSourceRoute, MeterFrame, MidiMessage, MidiPortFilter, MixerCommand,
+    OutputTargetRoute, PlayerProgress, RtaFrame, StripKind, StripState, MAX_AUX_PAIRS,
+    MAX_INPUT_PAIRS, MAX_INSERTS_PER_STRIP, NUM_AUX_STRIPS, NUM_DCA_GROUPS, NUM_INPUT_STRIPS,
+    NUM_MUTE_GROUPS, TOTAL_STRIPS,
 };
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleRate, Stream, StreamConfig};
 use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::HeapRb;
+use std::f32::consts::FRAC_PI_2;
+use std::fs::File;
+use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 const MAX_AUDIO_FRAMES: usize = 4096;
+
+pub struct LiveRecorderHandle {
+    flag: Arc<AtomicBool>,
+    join: Option<JoinHandle<Result<(u64, ringbuf::HeapCons<f32>), String>>>,
+    pub path: PathBuf,
+}
+
+impl LiveRecorderHandle {
+    pub fn stop(mut self) -> Result<(u64, Option<ringbuf::HeapCons<f32>>), String> {
+        self.flag.store(false, Ordering::Release);
+        if let Some(j) = self.join.take() {
+            match j.join() {
+                Ok(Ok((frames, rx))) => Ok((frames, Some(rx))),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err("Recorder thread panicked".to_string()),
+            }
+        } else {
+            Ok((0, None))
+        }
+    }
+}
 
 pub struct AudioEngineHandle {
     pub command_tx: ringbuf::HeapProd<MixerCommand>,
     pub midi_tx: Option<ringbuf::HeapProd<MidiMessage>>,
     pub meter_rx: ringbuf::HeapCons<[MeterFrame; TOTAL_STRIPS]>,
+    pub rta_rx: ringbuf::HeapCons<RtaFrame>,
     pub player_rx: ringbuf::HeapCons<PlayerProgress>,
     pub retired_plugin_rx: ringbuf::HeapCons<Box<dyn HostedPlugin>>,
     pub retired_track_rx: ringbuf::HeapCons<Arc<DecodedAudioTrack>>,
+    rec_flag: Arc<AtomicBool>,
+    rec_rx: Option<ringbuf::HeapCons<f32>>,
     pub device_name: String,
     pub sample_rate: u32,
     pub buffer_frames: u32,
@@ -30,11 +65,137 @@ pub struct AudioEngineHandle {
     _output_stream: Option<Stream>,
 }
 
+impl AudioEngineHandle {
+    /// Start writing the live stereo Master bus to a 16-bit PCM WAV file on a background thread.
+    pub fn start_recording(&mut self, path: PathBuf) -> Result<LiveRecorderHandle, String> {
+        let Some(mut rx) = self.rec_rx.take() else {
+            return Err("Recorder is already active".to_string());
+        };
+        let file = File::create(&path).map_err(|e| format!("Cannot create WAV file: {e}"))?;
+        let mut writer = BufWriter::new(file);
+        write_wav_header(&mut writer, self.sample_rate, 0)
+            .map_err(|e| format!("Failed writing WAV header: {e}"))?;
+
+        let flag = Arc::clone(&self.rec_flag);
+        // Drain stale samples before arming
+        while rx.try_pop().is_some() {}
+        flag.store(true, Ordering::Release);
+
+        let sr = self.sample_rate;
+        let thread_flag = Arc::clone(&flag);
+        let rec_path = path.clone();
+
+        let join = std::thread::spawn(move || -> Result<(u64, ringbuf::HeapCons<f32>), String> {
+            let mut frames_written: u64 = 0;
+            let mut batch = [0.0_f32; 2048];
+            let mut pcm_bytes = Vec::with_capacity(4096);
+
+            let drain_once = |rx: &mut ringbuf::HeapCons<f32>,
+                              writer: &mut BufWriter<File>,
+                              pcm: &mut Vec<u8>|
+             -> Result<u64, String> {
+                let n = rx.pop_slice(&mut batch);
+                let even = n - (n % 2);
+                if even == 0 {
+                    return Ok(0);
+                }
+                pcm.clear();
+                for &s in &batch[..even] {
+                    let clamped = s.clamp(-1.0, 1.0);
+                    let i16_val = (clamped * 32767.0).round() as i16;
+                    pcm.extend_from_slice(&i16_val.to_le_bytes());
+                }
+                writer
+                    .write_all(pcm)
+                    .map_err(|e| format!("WAV write error: {e}"))?;
+                Ok((even / 2) as u64)
+            };
+
+            while thread_flag.load(Ordering::Acquire) {
+                let w = drain_once(&mut rx, &mut writer, &mut pcm_bytes)?;
+                frames_written += w;
+                if w == 0 {
+                    std::thread::sleep(Duration::from_millis(8));
+                }
+            }
+            // Final flush of remaining samples
+            loop {
+                let w = drain_once(&mut rx, &mut writer, &mut pcm_bytes)?;
+                frames_written += w;
+                if w == 0 {
+                    break;
+                }
+            }
+            let data_bytes = (frames_written * 4).min(u32::MAX as u64) as u32;
+            writer
+                .flush()
+                .map_err(|e| format!("WAV flush error: {e}"))?;
+            writer
+                .seek(SeekFrom::Start(0))
+                .map_err(|e| format!("WAV seek error: {e}"))?;
+            write_wav_header(&mut writer, sr, data_bytes)
+                .map_err(|e| format!("WAV header finalize error: {e}"))?;
+            writer
+                .flush()
+                .map_err(|e| format!("WAV final flush error: {e}"))?;
+            Ok((frames_written, rx))
+        });
+
+        Ok(LiveRecorderHandle {
+            flag,
+            join: Some(join),
+            path: rec_path,
+        })
+    }
+
+    pub fn restore_recorder_rx(&mut self, rx: Option<ringbuf::HeapCons<f32>>) {
+        if rx.is_some() {
+            self.rec_rx = rx;
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn is_recording(&self) -> bool {
+        self.rec_flag.load(Ordering::Acquire)
+    }
+}
+
+fn write_wav_header(
+    w: &mut (impl Write + Seek),
+    sample_rate: u32,
+    data_bytes: u32,
+) -> std::io::Result<()> {
+    let channels: u16 = 2;
+    let bits: u16 = 16;
+    let block_align: u16 = channels * (bits / 8);
+    let byte_rate: u32 = sample_rate * u32::from(block_align);
+    w.write_all(b"RIFF")?;
+    w.write_all(&(36_u32.saturating_add(data_bytes)).to_le_bytes())?;
+    w.write_all(b"WAVE")?;
+    w.write_all(b"fmt ")?;
+    w.write_all(&16_u32.to_le_bytes())?;
+    w.write_all(&1_u16.to_le_bytes())?; // PCM
+    w.write_all(&channels.to_le_bytes())?;
+    w.write_all(&sample_rate.to_le_bytes())?;
+    w.write_all(&byte_rate.to_le_bytes())?;
+    w.write_all(&block_align.to_le_bytes())?;
+    w.write_all(&bits.to_le_bytes())?;
+    w.write_all(b"data")?;
+    w.write_all(&data_bytes.to_le_bytes())?;
+    Ok(())
+}
+
 struct StripDspRuntime {
     kind: StripKind,
     input_route: InputSourceRoute,
     output_route: OutputTargetRoute,
     gain_db: f32,
+    phase_invert: bool,
+    pan: f32,
+    dynamics: StripDynamicsProcessor,
+    mute_groups: [bool; NUM_MUTE_GROUPS],
+    dca_group: Option<u8>,
+    delay: StereoDelayLine,
     volume_db: f32,
     mute: bool,
     solo: bool,
@@ -47,7 +208,7 @@ struct StripDspRuntime {
 }
 
 impl StripDspRuntime {
-    fn new(index: usize, kind: StripKind, out_channels: usize) -> Self {
+    fn new(index: usize, kind: StripKind, out_channels: usize, sample_rate: f32) -> Self {
         let input_route = if kind == StripKind::Input {
             if index % 2 == 0 {
                 InputSourceRoute::StereoPair(index)
@@ -80,6 +241,12 @@ impl StripDspRuntime {
             input_route,
             output_route,
             gain_db: 0.0,
+            phase_invert: false,
+            pan: 0.0,
+            dynamics: StripDynamicsProcessor::default(),
+            mute_groups: [false; NUM_MUTE_GROUPS],
+            dca_group: None,
+            delay: StereoDelayLine::new(sample_rate),
             volume_db: 0.0,
             mute: false,
             solo: false,
@@ -95,6 +262,13 @@ impl StripDspRuntime {
             meter: BallisticMeter::default(),
         }
     }
+}
+
+#[inline]
+fn equal_power_pan(pan: f32) -> (f32, f32) {
+    let norm = (pan.clamp(-1.0, 1.0) + 1.0) * 0.5;
+    let angle = norm * FRAC_PI_2;
+    (angle.cos() * 1.4142135, angle.sin() * 1.4142135)
 }
 
 struct PlayerRuntime {
@@ -157,7 +331,8 @@ impl PlayerRuntime {
                 self.pos_frames += step;
             }
         }
-        let pos_secs = ((self.pos_frames as f32) / track.sample_rate as f32).clamp(0.0, duration_secs);
+        let pos_secs =
+            ((self.pos_frames as f32) / track.sample_rate as f32).clamp(0.0, duration_secs);
         PlayerProgress {
             playing: self.playing,
             pos_secs,
@@ -276,7 +451,9 @@ pub fn start_audio_engine(
         })
         .or_else(|| host.default_input_device());
 
-    let device_name = output_device.name().unwrap_or_else(|_| "Audio Device".into());
+    let device_name = output_device
+        .name()
+        .unwrap_or_else(|_| "Audio Device".into());
     let supported_out = output_device
         .default_output_config()
         .map_err(|e| format!("Invalid output configuration: {e}"))?;
@@ -285,13 +462,15 @@ pub fn start_audio_engine(
     let out_channels = supported_out.channels() as usize;
     let buffer_frames = preferred_buffer_frames.unwrap_or(128).clamp(64, 2048);
 
-    let (cmd_tx, cmd_rx) = HeapRb::<MixerCommand>::new(512).split();
+    let (cmd_tx, cmd_rx) = HeapRb::<MixerCommand>::new(1024).split();
     let (midi_tx, midi_rx) = HeapRb::<MidiMessage>::new(512).split();
     let (meter_tx, meter_rx) = HeapRb::<[MeterFrame; TOTAL_STRIPS]>::new(16).split();
+    let (rta_tx, rta_rx) = HeapRb::<RtaFrame>::new(8).split();
     let (player_tx, player_rx) = HeapRb::<PlayerProgress>::new(16).split();
     let (retired_tx, retired_plugin_rx) = HeapRb::<Box<dyn HostedPlugin>>::new(32).split();
-    let (retired_track_tx, retired_track_rx) =
-        HeapRb::<Arc<DecodedAudioTrack>>::new(8).split();
+    let (retired_track_tx, retired_track_rx) = HeapRb::<Arc<DecodedAudioTrack>>::new(8).split();
+    let (rec_tx, rec_rx) = HeapRb::<f32>::new((sample_rate as usize) * 8).split();
+    let rec_flag = Arc::new(AtomicBool::new(false));
     let (mut audio_in_tx, mut audio_in_rx) = HeapRb::<f32>::new(sample_rate as usize * 16).split();
 
     let mut input_stream = None;
@@ -339,14 +518,15 @@ pub fn start_audio_engine(
         }
     }
 
+    let sr_init = sample_rate as f32;
     let runtimes: Vec<StripDspRuntime> = (0..TOTAL_STRIPS)
         .map(|i| {
             if i < NUM_INPUT_STRIPS {
-                StripDspRuntime::new(i, StripKind::Input, out_channels)
+                StripDspRuntime::new(i, StripKind::Input, out_channels, sr_init)
             } else if i < NUM_INPUT_STRIPS + NUM_AUX_STRIPS {
-                StripDspRuntime::new(i, StripKind::Aux, out_channels)
+                StripDspRuntime::new(i, StripKind::Aux, out_channels, sr_init)
             } else {
-                StripDspRuntime::new(i, StripKind::Master, out_channels)
+                StripDspRuntime::new(i, StripKind::Master, out_channels, sr_init)
             }
         })
         .collect();
@@ -358,6 +538,9 @@ pub fn start_audio_engine(
         cmd_rx: ringbuf::HeapCons<MixerCommand>,
         midi_rx: ringbuf::HeapCons<MidiMessage>,
         meter_tx: ringbuf::HeapProd<[MeterFrame; TOTAL_STRIPS]>,
+        rta_tx: ringbuf::HeapProd<RtaFrame>,
+        rec_flag: Arc<AtomicBool>,
+        rec_tx: ringbuf::HeapProd<f32>,
         player_tx: ringbuf::HeapProd<PlayerProgress>,
         retired_tx: ringbuf::HeapProd<Box<dyn HostedPlugin>>,
         retired_track_tx: ringbuf::HeapProd<Arc<DecodedAudioTrack>>,
@@ -365,10 +548,18 @@ pub fn start_audio_engine(
         runtimes: Vec<StripDspRuntime>,
         input_pair_stereo: [bool; MAX_INPUT_PAIRS],
         aux_pair_stereo: [bool; MAX_AUX_PAIRS],
+        aux_pre_fader: [bool; NUM_AUX_STRIPS],
+        mute_groups_active: [bool; NUM_MUTE_GROUPS],
+        dca_levels_db: [f32; NUM_DCA_GROUPS],
+        dca_mutes: [bool; NUM_DCA_GROUPS],
+        master_limiter: SafetyLimiter,
+        rta: SpectrumAnalyzer,
         player: PlayerRuntime,
         scratch_in: Vec<f32>,
         block_l: Vec<f32>,
         block_r: Vec<f32>,
+        pre_l: Vec<f32>,
+        pre_r: Vec<f32>,
         player_l: Vec<f32>,
         player_r: Vec<f32>,
         aux_bus_l: Vec<Vec<f32>>,
@@ -379,12 +570,15 @@ pub fn start_audio_engine(
     }
 
     let cb_state = OutputCallbackState {
-        sr_f32: sample_rate as f32,
+        sr_f32: sr_init,
         in_channels,
         out_channels,
         cmd_rx,
         midi_rx,
         meter_tx,
+        rta_tx,
+        rec_flag: Arc::clone(&rec_flag),
+        rec_tx,
         player_tx,
         retired_tx,
         retired_track_tx,
@@ -392,14 +586,26 @@ pub fn start_audio_engine(
         runtimes,
         input_pair_stereo: [true; MAX_INPUT_PAIRS],
         aux_pair_stereo: [true; MAX_AUX_PAIRS],
+        aux_pre_fader: default_aux_pre_fader(),
+        mute_groups_active: [false; NUM_MUTE_GROUPS],
+        dca_levels_db: [0.0; NUM_DCA_GROUPS],
+        dca_mutes: [false; NUM_DCA_GROUPS],
+        master_limiter: SafetyLimiter::default(),
+        rta: SpectrumAnalyzer::new(sr_init),
         player: PlayerRuntime::default(),
         scratch_in: vec![0.0_f32; MAX_AUDIO_FRAMES * in_channels.max(18)],
         block_l: vec![0.0_f32; MAX_AUDIO_FRAMES],
         block_r: vec![0.0_f32; MAX_AUDIO_FRAMES],
+        pre_l: vec![0.0_f32; MAX_AUDIO_FRAMES],
+        pre_r: vec![0.0_f32; MAX_AUDIO_FRAMES],
         player_l: vec![0.0_f32; MAX_AUDIO_FRAMES],
         player_r: vec![0.0_f32; MAX_AUDIO_FRAMES],
-        aux_bus_l: (0..NUM_AUX_STRIPS).map(|_| vec![0.0_f32; MAX_AUDIO_FRAMES]).collect(),
-        aux_bus_r: (0..NUM_AUX_STRIPS).map(|_| vec![0.0_f32; MAX_AUDIO_FRAMES]).collect(),
+        aux_bus_l: (0..NUM_AUX_STRIPS)
+            .map(|_| vec![0.0_f32; MAX_AUDIO_FRAMES])
+            .collect(),
+        aux_bus_r: (0..NUM_AUX_STRIPS)
+            .map(|_| vec![0.0_f32; MAX_AUDIO_FRAMES])
+            .collect(),
         master_l: vec![0.0_f32; MAX_AUDIO_FRAMES],
         master_r: vec![0.0_f32; MAX_AUDIO_FRAMES],
         direct_hw_out: vec![0.0_f32; MAX_AUDIO_FRAMES * out_channels.max(16)],
@@ -423,13 +629,67 @@ pub fn start_audio_engine(
             let in_channels = st.in_channels;
             let out_channels = st.out_channels;
 
-            // 1. Appliquer toutes les commandes UI sans bloquer
+            // 1. Drain UI commands without blocking
             while let Some(cmd) = st.cmd_rx.try_pop() {
                 match cmd {
                     MixerCommand::SetGain { strip, gain_db } => {
                         if strip < TOTAL_STRIPS && st.runtimes[strip].kind == StripKind::Input {
                             st.runtimes[strip].gain_db = gain_db;
                         }
+                    }
+                    MixerCommand::SetPhaseInvert { strip, inverted } => {
+                        if strip < NUM_INPUT_STRIPS {
+                            st.runtimes[strip].phase_invert = inverted;
+                        }
+                    }
+                    MixerCommand::SetPan { strip, pan } => {
+                        if strip < TOTAL_STRIPS && st.runtimes[strip].kind != StripKind::Master {
+                            st.runtimes[strip].pan = pan.clamp(-1.0, 1.0);
+                        }
+                    }
+                    MixerCommand::SetDynamics { strip, dynamics } => {
+                        if strip < TOTAL_STRIPS {
+                            st.runtimes[strip].dynamics.update(sr_f32, dynamics);
+                        }
+                    }
+                    MixerCommand::SetStripMuteGroups { strip, mute_groups } => {
+                        if strip < TOTAL_STRIPS && st.runtimes[strip].kind != StripKind::Master {
+                            st.runtimes[strip].mute_groups = mute_groups;
+                        }
+                    }
+                    MixerCommand::SetStripDcaGroup { strip, dca_group } => {
+                        if strip < TOTAL_STRIPS && st.runtimes[strip].kind != StripKind::Master {
+                            st.runtimes[strip].dca_group =
+                                dca_group.filter(|&g| (g as usize) < NUM_DCA_GROUPS);
+                        }
+                    }
+                    MixerCommand::SetOutputDelayMs { strip, delay_ms } => {
+                        if strip < TOTAL_STRIPS && st.runtimes[strip].kind != StripKind::Input {
+                            st.runtimes[strip].delay.set_delay_ms(sr_f32, delay_ms);
+                        }
+                    }
+                    MixerCommand::SetAuxPreFader { aux_idx, pre_fader } => {
+                        if aux_idx < NUM_AUX_STRIPS {
+                            st.aux_pre_fader[aux_idx] = pre_fader;
+                        }
+                    }
+                    MixerCommand::SetMuteGroupActive { group, active } => {
+                        if group < NUM_MUTE_GROUPS {
+                            st.mute_groups_active[group] = active;
+                        }
+                    }
+                    MixerCommand::SetDcaLevel { dca, level_db } => {
+                        if dca < NUM_DCA_GROUPS {
+                            st.dca_levels_db[dca] = level_db.clamp(-60.0, 12.0);
+                        }
+                    }
+                    MixerCommand::SetDcaMute { dca, mute } => {
+                        if dca < NUM_DCA_GROUPS {
+                            st.dca_mutes[dca] = mute;
+                        }
+                    }
+                    MixerCommand::SetMasterLimiter { params } => {
+                        st.master_limiter.update(sr_f32, params);
                     }
                     MixerCommand::SetVolume { strip, volume_db } => {
                         if strip < TOTAL_STRIPS {
@@ -451,7 +711,11 @@ pub fn start_audio_engine(
                             st.runtimes[strip].eq.update(sr_f32, eq);
                         }
                     }
-                    MixerCommand::SetAuxSend { strip, aux_idx, level } => {
+                    MixerCommand::SetAuxSend {
+                        strip,
+                        aux_idx,
+                        level,
+                    } => {
                         if strip < TOTAL_STRIPS
                             && st.runtimes[strip].kind != StripKind::Master
                             && aux_idx < NUM_AUX_STRIPS
@@ -489,7 +753,11 @@ pub fn start_audio_engine(
                             st.runtimes[strip].midi_port_filter = filter;
                         }
                     }
-                    MixerCommand::InstallInsert { strip, slot, plugin } => {
+                    MixerCommand::InstallInsert {
+                        strip,
+                        slot,
+                        plugin,
+                    } => {
                         if strip < TOTAL_STRIPS && slot < MAX_INSERTS_PER_STRIP {
                             let prev = std::mem::replace(
                                 &mut st.runtimes[strip].inserts.slots[slot],
@@ -500,14 +768,25 @@ pub fn start_audio_engine(
                             }
                         }
                     }
-                    MixerCommand::BypassInsert { strip, slot, bypassed } => {
+                    MixerCommand::BypassInsert {
+                        strip,
+                        slot,
+                        bypassed,
+                    } => {
                         if strip < TOTAL_STRIPS && slot < MAX_INSERTS_PER_STRIP {
                             st.runtimes[strip].inserts.set_bypass(slot, bypassed);
                         }
                     }
-                    MixerCommand::SetPluginParam { strip, slot, param_id, value } => {
+                    MixerCommand::SetPluginParam {
+                        strip,
+                        slot,
+                        param_id,
+                        value,
+                    } => {
                         if strip < TOTAL_STRIPS && slot < MAX_INSERTS_PER_STRIP {
-                            st.runtimes[strip].inserts.set_parameter(slot, param_id, value);
+                            st.runtimes[strip]
+                                .inserts
+                                .set_parameter(slot, param_id, value);
                         }
                     }
                     MixerCommand::LoadAudioTrack(new_track) => {
@@ -533,7 +812,8 @@ pub fn start_audio_engine(
                         if let Some(track) = st.player.track.as_ref() {
                             let max_f = track.left.len().saturating_sub(1) as f64;
                             st.player.pos_frames =
-                                (f64::from(secs.max(0.0)) * f64::from(track.sample_rate)).min(max_f);
+                                (f64::from(secs.max(0.0)) * f64::from(track.sample_rate))
+                                    .min(max_f);
                         }
                     }
                     MixerCommand::PlayerSetLoop(looping) => {
@@ -575,8 +855,10 @@ pub fn start_audio_engine(
             st.master_r[..frames].fill(0.0);
             st.direct_hw_out[..frames * out_channels].fill(0.0);
 
-            // Rendu du lecteur MP3/WAV
-            let progress = st.player.render(&mut st.player_l[..frames], &mut st.player_r[..frames], sr_f32);
+            // MP3/WAV player render
+            let progress = st
+                .player
+                .render(&mut st.player_l[..frames], &mut st.player_r[..frames], sr_f32);
             let _ = st.player_tx.try_push(progress);
             if st.player.target.is_none() {
                 for f in 0..frames {
@@ -585,11 +867,13 @@ pub fn start_audio_engine(
                 }
             }
 
-            // Détection Solo sur les tranches actives (Entrées + Aux actifs)
+            // Detect active Solo across active Input & Aux strips
             let mut any_solo = false;
             for p in 0..MAX_INPUT_PAIRS {
                 let base = p * 2;
-                if st.runtimes[base].solo || (!st.input_pair_stereo[p] && st.runtimes[base + 1].solo) {
+                if st.runtimes[base].solo
+                    || (!st.input_pair_stereo[p] && st.runtimes[base + 1].solo)
+                {
                     any_solo = true;
                     break;
                 }
@@ -597,7 +881,9 @@ pub fn start_audio_engine(
             if !any_solo {
                 for p in 0..MAX_AUX_PAIRS {
                     let base = NUM_INPUT_STRIPS + p * 2;
-                    if st.runtimes[base].solo || (!st.aux_pair_stereo[p] && st.runtimes[base + 1].solo) {
+                    if st.runtimes[base].solo
+                        || (!st.aux_pair_stereo[p] && st.runtimes[base + 1].solo)
+                    {
                         any_solo = true;
                         break;
                     }
@@ -605,13 +891,14 @@ pub fn start_audio_engine(
             }
             let mut meters = [MeterFrame::default(); TOTAL_STRIPS];
 
-            // 2. Traitement des tranches d'entrée (8 paires stéréo ou jusqu'à 16 mono séparées)
+            // 2. Input strips (8 stereo pairs or up to 16 split mono)
             for p in 0..MAX_INPUT_PAIRS {
                 let sub_count = if st.input_pair_stereo[p] { 1 } else { 2 };
                 for sub in 0..sub_count {
                     let ch = p * 2 + sub;
                     let rt = &mut st.runtimes[ch];
-                    let trim = db_to_linear(rt.gain_db);
+                    let trim = db_to_linear(rt.gain_db) * if rt.phase_invert { -1.0 } else { 1.0 };
+                    let (pan_l, pan_r) = equal_power_pan(rt.pan);
                     let add_player = st.player.target == Some(ch);
 
                     for f in 0..frames {
@@ -643,8 +930,9 @@ pub fn start_audio_engine(
                             in_l += st.player_l[f];
                             in_r += st.player_r[f];
                         }
-                        st.block_l[f] = in_l * trim;
-                        st.block_r[f] = in_r * trim;
+                        let (dl, dr) = rt.dynamics.process_stereo(in_l * trim, in_r * trim);
+                        st.block_l[f] = dl;
+                        st.block_r[f] = dr;
                     }
 
                     let n_midi = filter_midi_for_strip(
@@ -659,20 +947,51 @@ pub fn start_audio_engine(
                         &strip_midi[..n_midi],
                     );
 
-                    let audible = if any_solo { rt.solo && !rt.mute } else { !rt.mute };
-                    let fader = if audible { db_to_linear(rt.volume_db) } else { 0.0 };
+                    let mg_muted = rt
+                        .mute_groups
+                        .iter()
+                        .enumerate()
+                        .any(|(g, &assigned)| assigned && st.mute_groups_active[g]);
+                    let eff_mute = rt.mute || mg_muted;
+                    let audible = if any_solo {
+                        rt.solo && !eff_mute
+                    } else {
+                        !eff_mute
+                    };
+                    let dca_gain = match rt.dca_group {
+                        Some(g) if (g as usize) < NUM_DCA_GROUPS => {
+                            let gi = g as usize;
+                            if st.dca_mutes[gi] {
+                                0.0
+                            } else {
+                                db_to_linear(st.dca_levels_db[gi])
+                            }
+                        }
+                        _ => 1.0,
+                    };
+                    let pre_gain = if audible { 1.0 } else { 0.0 };
+                    let post_gain = if audible {
+                        db_to_linear(rt.volume_db) * dca_gain
+                    } else {
+                        0.0
+                    };
 
                     for f in 0..frames {
                         let (el, er) = rt.eq.process(st.block_l[f], st.block_r[f]);
-                        let sl = el * fader;
-                        let sr = er * fader;
+                        let pl = el * pan_l * pre_gain;
+                        let pr = er * pan_r * pre_gain;
                         if st.input_pair_stereo[p] {
-                            st.block_l[f] = sl;
-                            st.block_r[f] = sr;
+                            st.pre_l[f] = pl;
+                            st.pre_r[f] = pr;
+                            st.block_l[f] = el * pan_l * post_gain;
+                            st.block_r[f] = er * pan_r * post_gain;
                         } else {
-                            let mono = 0.5 * (sl + sr);
-                            st.block_l[f] = mono;
-                            st.block_r[f] = mono;
+                            let pm = 0.5 * (pl + pr);
+                            st.pre_l[f] = pm;
+                            st.pre_r[f] = pm;
+                            let post_m = 0.5 * (el * pan_l + er * pan_r) * post_gain;
+                            st.block_l[f] = post_m;
+                            st.block_r[f] = post_m;
                         }
 
                         if rt.output_route == OutputTargetRoute::MasterBus {
@@ -685,12 +1004,20 @@ pub fn start_audio_engine(
                             let a_r = ap * 2 + 1;
                             if st.aux_pair_stereo[ap] {
                                 let send = rt.aux_sends[a_l];
-                                st.aux_bus_l[a_l][f] += st.block_l[f] * send;
-                                st.aux_bus_r[a_l][f] += st.block_r[f] * send;
+                                let (sl, sr) = if st.aux_pre_fader[a_l] {
+                                    (st.pre_l[f], st.pre_r[f])
+                                } else {
+                                    (st.block_l[f], st.block_r[f])
+                                };
+                                st.aux_bus_l[a_l][f] += sl * send;
+                                st.aux_bus_r[a_l][f] += sr * send;
                             } else {
-                                let mono = 0.5 * (st.block_l[f] + st.block_r[f]);
-                                let s_l = mono * rt.aux_sends[a_l];
-                                let s_r = mono * rt.aux_sends[a_r];
+                                let pre_m = 0.5 * (st.pre_l[f] + st.pre_r[f]);
+                                let post_m = 0.5 * (st.block_l[f] + st.block_r[f]);
+                                let src_l = if st.aux_pre_fader[a_l] { pre_m } else { post_m };
+                                let src_r = if st.aux_pre_fader[a_r] { pre_m } else { post_m };
+                                let s_l = src_l * rt.aux_sends[a_l];
+                                let s_r = src_r * rt.aux_sends[a_r];
                                 st.aux_bus_l[a_l][f] += s_l;
                                 st.aux_bus_r[a_l][f] += s_l;
                                 st.aux_bus_l[a_r][f] += s_r;
@@ -708,20 +1035,30 @@ pub fn start_audio_engine(
                         out_channels,
                     );
 
-                    meters[ch] = rt.meter.push_block(&st.block_l[..frames], &st.block_r[..frames], sr_f32);
+                    meters[ch] = rt.meter.push_block(
+                        &st.block_l[..frames],
+                        &st.block_r[..frames],
+                        sr_f32,
+                        rt.dynamics.gate_closed,
+                        rt.dynamics.comp_gr_db,
+                    );
                 }
             }
 
-            // 3. Traitement des bus Aux (Stéréo liés ou Mono séparés)
+            // 3. Aux buses (stereo linked or split mono, with pan, dynamics, DCA/MG & alignment delay)
             for p in 0..MAX_AUX_PAIRS {
                 let sub_count = if st.aux_pair_stereo[p] { 1 } else { 2 };
                 for sub in 0..sub_count {
                     let aux_i = p * 2 + sub;
                     let idx = NUM_INPUT_STRIPS + aux_i;
                     let rt = &mut st.runtimes[idx];
+                    let (pan_l, pan_r) = equal_power_pan(rt.pan);
                     for f in 0..frames {
-                        st.block_l[f] = st.aux_bus_l[aux_i][f];
-                        st.block_r[f] = st.aux_bus_r[aux_i][f];
+                        let (dl, dr) = rt
+                            .dynamics
+                            .process_stereo(st.aux_bus_l[aux_i][f], st.aux_bus_r[aux_i][f]);
+                        st.block_l[f] = dl;
+                        st.block_r[f] = dr;
                     }
 
                     rt.inserts.process_with_midi(
@@ -730,18 +1067,44 @@ pub fn start_audio_engine(
                         &[],
                     );
 
-                    let audible = if any_solo { rt.solo && !rt.mute } else { !rt.mute };
-                    let fader = if audible { db_to_linear(rt.volume_db) } else { 0.0 };
+                    let mg_muted = rt
+                        .mute_groups
+                        .iter()
+                        .enumerate()
+                        .any(|(g, &assigned)| assigned && st.mute_groups_active[g]);
+                    let eff_mute = rt.mute || mg_muted;
+                    let audible = if any_solo {
+                        rt.solo && !eff_mute
+                    } else {
+                        !eff_mute
+                    };
+                    let dca_gain = match rt.dca_group {
+                        Some(g) if (g as usize) < NUM_DCA_GROUPS => {
+                            let gi = g as usize;
+                            if st.dca_mutes[gi] {
+                                0.0
+                            } else {
+                                db_to_linear(st.dca_levels_db[gi])
+                            }
+                        }
+                        _ => 1.0,
+                    };
+                    let fader = if audible {
+                        db_to_linear(rt.volume_db) * dca_gain
+                    } else {
+                        0.0
+                    };
 
                     for f in 0..frames {
                         let (el, er) = rt.eq.process(st.block_l[f], st.block_r[f]);
-                        let ol = el * fader;
-                        let or = er * fader;
+                        let (dl, dr) = rt
+                            .delay
+                            .process_stereo(el * pan_l * fader, er * pan_r * fader);
                         if st.aux_pair_stereo[p] {
-                            st.aux_bus_l[aux_i][f] = ol;
-                            st.aux_bus_r[aux_i][f] = or;
+                            st.aux_bus_l[aux_i][f] = dl;
+                            st.aux_bus_r[aux_i][f] = dr;
                         } else {
-                            let mono = 0.5 * (ol + or);
+                            let mono = 0.5 * (dl + dr);
                             st.aux_bus_l[aux_i][f] = mono;
                             st.aux_bus_r[aux_i][f] = mono;
                         }
@@ -755,34 +1118,61 @@ pub fn start_audio_engine(
                         &st.aux_bus_l[aux_i][..frames],
                         &st.aux_bus_r[aux_i][..frames],
                         sr_f32,
+                        rt.dynamics.gate_closed,
+                        rt.dynamics.comp_gr_db,
                     );
                 }
             }
 
-            // 4. Traitement de la tranche Master (SANS Gain, SANS Solo et SANS MIDI)
+            // 4. Master strip (NO Gain, NO Solo, NO MIDI — includes Dynamics, Alignment Delay, Safety Limiter, RTA & Live WAV tap)
             let master_idx = NUM_INPUT_STRIPS + NUM_AUX_STRIPS;
             {
                 let rt = &mut st.runtimes[master_idx];
+                for f in 0..frames {
+                    let (dl, dr) = rt.dynamics.process_stereo(st.master_l[f], st.master_r[f]);
+                    st.master_l[f] = dl;
+                    st.master_r[f] = dr;
+                }
                 rt.inserts.process_with_midi(
                     &mut st.master_l[..frames],
                     &mut st.master_r[..frames],
                     &[],
                 );
-                let fader = if !rt.mute { db_to_linear(rt.volume_db) } else { 0.0 };
+                let fader = if !rt.mute {
+                    db_to_linear(rt.volume_db)
+                } else {
+                    0.0
+                };
 
                 for f in 0..frames {
                     let (el, er) = rt.eq.process(st.master_l[f], st.master_r[f]);
-                    st.master_l[f] = (el * fader).tanh();
-                    st.master_r[f] = (er * fader).tanh();
+                    let (dl, dr) = rt.delay.process_stereo(el * fader, er * fader);
+                    let (ll, lr) = st.master_limiter.process_stereo(dl, dr);
+                    st.master_l[f] = ll;
+                    st.master_r[f] = lr;
                 }
+
                 meters[master_idx] = rt.meter.push_block(
                     &st.master_l[..frames],
                     &st.master_r[..frames],
                     sr_f32,
+                    rt.dynamics.gate_closed,
+                    st.master_limiter.gr_db,
                 );
+
+                if let Some(rta_frame) = st.rta.push_block(&st.master_l[..frames], &st.master_r[..frames]) {
+                    let _ = st.rta_tx.try_push(rta_frame);
+                }
+
+                if st.rec_flag.load(Ordering::Acquire) {
+                    for f in 0..frames {
+                        let _ = st.rec_tx.try_push(st.master_l[f]);
+                        let _ = st.rec_tx.try_push(st.master_r[f]);
+                    }
+                }
             }
 
-            // 5. Routage dynamique vers les sorties physiques du périphérique audio
+            // 5. Output routing to physical interface channels
             out[..frames * out_channels].copy_from_slice(&st.direct_hw_out[..frames * out_channels]);
             for p in 0..MAX_AUX_PAIRS {
                 let sub_count = if st.aux_pair_stereo[p] { 1 } else { 2 };
@@ -848,9 +1238,12 @@ pub fn start_audio_engine(
         command_tx: cmd_tx,
         midi_tx: Some(midi_tx),
         meter_rx,
+        rta_rx,
         player_rx,
         retired_plugin_rx,
         retired_track_rx,
+        rec_flag,
+        rec_rx: Some(rec_rx),
         device_name,
         sample_rate,
         buffer_frames,
@@ -873,14 +1266,7 @@ pub fn default_mixer_strips() -> Vec<StripState> {
         strips.push(StripState::new(i, StripKind::Input, label));
     }
     let aux_names = [
-        "AUX 1/2",
-        "AUX 2",
-        "AUX 3/4",
-        "AUX 4",
-        "AUX 5/6",
-        "AUX 6",
-        "AUX 7/8",
-        "AUX 8",
+        "AUX 1/2", "AUX 2", "AUX 3/4", "AUX 4", "AUX 5/6", "AUX 6", "AUX 7/8", "AUX 8",
     ];
     for (idx, label) in aux_names.iter().enumerate() {
         strips.push(StripState::new(

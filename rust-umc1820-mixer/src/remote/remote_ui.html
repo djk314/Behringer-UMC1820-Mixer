@@ -176,6 +176,13 @@
       <span id="hwInfo" class="badge" style="color:#94a3b8;">--</span>
     </div>
     <div class="controls">
+      <button id="lockBtn" onclick="toggleLock()">Lock</button>
+      <button id="mg0" onclick="toggleMg(0)">MG1</button>
+      <button id="mg1" onclick="toggleMg(1)">MG2</button>
+      <button id="mg2" onclick="toggleMg(2)">MG3</button>
+      <button id="mg3" onclick="toggleMg(3)">MG4</button>
+      <button id="dcaToggleBtn" onclick="toggleDcaBar()">DCA</button>
+      <select id="sceneSel" style="display:none;font-size:11px;padding:5px 6px;" onchange="recallScene(this.value)"></select>
       <button id="viewAll" class="active-amber" onclick="setView('all')">All</button>
       <button id="viewBus" onclick="setView('buses')">Aux &amp; Master</button>
       <button id="inBankBtn" style="display:none;" onclick="cycleInputBank()">IN Bank: All</button>
@@ -183,6 +190,8 @@
       <button id="playerToggleBtn" onclick="togglePlayerBar()">Player</button>
     </div>
   </header>
+
+  <div id="dcaBar" class="playerbar" style="display:none;"></div>
 
   <div id="playerBar" class="playerbar" style="display:none;">
     <strong style="color:#38bdf8;">MP3/WAV</strong>
@@ -218,9 +227,86 @@
   let currentView = 'all';
   let inputBank = 'all'; // 'all' | 'b1' (1..8) | 'b2' (9..16)
   let showPlayer = false;
+  let showDca = false;
   let activeDragKey = null;
   let modalTarget = null;
   let reconnectTimer = null;
+
+  function toggleLock() {
+    if (!state) return;
+    const next = !state.console_locked;
+    state.console_locked = next;
+    sendCmd({ type: 'set_lock', locked: next });
+    renderStateSync();
+  }
+
+  function toggleMg(g) {
+    if (!state) return;
+    const arr = state.mute_groups_active || [false, false, false, false];
+    arr[g] = !arr[g];
+    state.mute_groups_active = arr;
+    sendCmd({ type: 'toggle_mute_group', group: g, active: arr[g] });
+    updateLiveTopbar();
+  }
+
+  function toggleDcaBar() {
+    showDca = !showDca;
+    document.getElementById('dcaBar').style.display = showDca ? 'flex' : 'none';
+    const btn = document.getElementById('dcaToggleBtn');
+    if (btn) btn.className = showDca ? 'active-sky' : '';
+    if (showDca) renderDcaBar();
+  }
+
+  function renderDcaBar() {
+    const el = document.getElementById('dcaBar');
+    if (!el || !state) return;
+    const lvls = state.dca_levels_db || [0, 0, 0, 0];
+    const mutes = state.dca_mutes || [false, false, false, false];
+    el.innerHTML = [0, 1, 2, 3].map((i) => {
+      const db = Number(lvls[i] || 0);
+      const muted = Boolean(mutes[i]);
+      return `<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:150px;">
+        <strong style="color:#38bdf8;font-size:11px;">DCA ${i + 1}</strong>
+        <input type="range" min="-60" max="12" step="0.5" value="${db}" ${state.console_locked ? 'disabled' : ''}
+          style="flex:1;accent-color:#38bdf8;"
+          onpointerdown="activeDragKey='dca-${i}'" onpointerup="activeDragKey=null"
+          oninput="sendCmd({type:'set_dca_level',dca:${i},level_db:Number(this.value)})" />
+        <button class="${muted ? 'active-red' : ''}" style="padding:3px 7px;font-size:10px;" ${state.console_locked ? 'disabled' : ''}
+          onclick="sendCmd({type:'set_dca_mute',dca:${i},mute:${!muted}})">M</button>
+      </div>`;
+    }).join('');
+  }
+
+  function recallScene(val) {
+    if (val === '' || !state || state.console_locked) return;
+    sendCmd({ type: 'recall_scene', index: Number(val) });
+  }
+
+  function updateLiveTopbar() {
+    if (!state) return;
+    const lockBtn = document.getElementById('lockBtn');
+    if (lockBtn) {
+      lockBtn.textContent = state.console_locked ? 'LOCKED' : 'Lock';
+      lockBtn.className = state.console_locked ? 'active-amber' : '';
+    }
+    const mgs = state.mute_groups_active || [false, false, false, false];
+    for (let i = 0; i < 4; i++) {
+      const b = document.getElementById(`mg${i}`);
+      if (b) b.className = mgs[i] ? 'active-red' : '';
+    }
+    const sel = document.getElementById('sceneSel');
+    if (sel) {
+      const names = Array.isArray(state.scene_names) ? state.scene_names : [];
+      if (names.length > 0) {
+        sel.style.display = 'inline-block';
+        sel.innerHTML = `<option value="">Scenes...</option>` +
+          names.map((n, i) => `<option value="${i}">${i + 1}: ${esc(n)}</option>`).join('');
+      } else {
+        sel.style.display = 'none';
+      }
+    }
+    if (showDca && !activeDragKey) renderDcaBar();
+  }
 
   function setView(v) {
     currentView = v === 'buses' ? 'buses' : 'all';
@@ -338,6 +424,7 @@
     const anySolo = state.strips.some(s => s.kind !== 'Master' && s.solo);
     document.getElementById('clearSoloBtn').style.display = anySolo ? 'inline-block' : 'none';
     updateInputBankButton();
+    updateLiveTopbar();
     updatePlayerUI();
 
     if (!activeDragKey) {
@@ -471,17 +558,40 @@
           ? `${isAuxStereo ? 'AUX STEREO' : 'AUX MONO'} · ${formatOutputSub(st.output_route)}`
           : `MASTER · ${formatOutputSub(st.output_route)}`;
 
+      const panVal = Math.round((st.pan || 0) * 100);
+      const panLbl = Math.abs(panVal) < 3 ? 'C' : (panVal < 0 ? 'L' + Math.abs(panVal) : 'R' + panVal);
+      const lockedAttr = state.console_locked ? 'disabled' : '';
       const topCtrlHtml = isInput
         ? `<div class="sec">
              <div class="slider-row">
                <div class="slider-lbl"><span>GAIN</span><span id="gain-lbl-${idx}">${st.gain_db >= 0 ? '+' : ''}${st.gain_db.toFixed(1)} dB</span></div>
-               <input type="range" min="-12" max="24" step="0.5" value="${st.gain_db}"
+               <input type="range" min="-12" max="24" step="0.5" value="${st.gain_db}" ${lockedAttr}
                  onpointerdown="activeDragKey='gain-${idx}'" onpointerup="activeDragKey=null"
                  ondblclick="onGain(${idx},0);this.value=0"
                  oninput="onGain(${idx}, Number(this.value))" />
              </div>
+             <div class="slider-row">
+               <div class="slider-lbl"><span>PAN</span><span id="pan-lbl-${idx}">${panLbl}</span></div>
+               <input type="range" min="-100" max="100" step="1" value="${panVal}" ${lockedAttr} style="accent-color:#38bdf8;"
+                 onpointerdown="activeDragKey='pan-${idx}'" onpointerup="activeDragKey=null"
+                 ondblclick="onPan(${idx},0);this.value=0"
+                 oninput="onPan(${idx}, Number(this.value)/100)" />
+             </div>
+             <button style="padding:2px 6px;font-size:10px;" class="${st.phase_invert ? 'active-amber' : ''}" ${lockedAttr}
+               onclick="sendCmd({type:'set_phase_invert',strip:${idx},inverted:${!st.phase_invert}})">
+               ${st.phase_invert ? 'Ø INVERTED' : 'Ø Phase'}
+             </button>
            </div>`
-        : `<div class="sec"><div class="strip-sub" style="padding:4px 0;">${isAux ? (isAuxStereo ? 'STEREO AUX BUS' : 'MONO AUX BUS') : 'MAIN BUS'}</div></div>`;
+        : `<div class="sec">
+             ${isAux ? `<div class="slider-row">
+               <div class="slider-lbl"><span>PAN</span><span id="pan-lbl-${idx}">${panLbl}</span></div>
+               <input type="range" min="-100" max="100" step="1" value="${panVal}" ${lockedAttr} style="accent-color:#38bdf8;"
+                 onpointerdown="activeDragKey='pan-${idx}'" onpointerup="activeDragKey=null"
+                 ondblclick="onPan(${idx},0);this.value=0"
+                 oninput="onPan(${idx}, Number(this.value)/100)" />
+             </div>` : ''}
+             <div class="strip-sub" style="padding:2px 0;">${isAux ? (isAuxStereo ? 'STEREO AUX BUS' : 'MONO AUX BUS') : 'MAIN BUS'}</div>
+           </div>`;
 
       const activeInserts = st.inserts
         .map((ins, sl) => ({ ins, sl }))
@@ -674,12 +784,22 @@
     renderMixer();
   }
   function onGain(idx, db) {
+    if (state?.console_locked) return;
     if (state?.strips[idx]) state.strips[idx].gain_db = db;
     const lbl = document.getElementById(`gain-lbl-${idx}`);
     if (lbl) lbl.textContent = `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
     sendCmd({ type: 'set_gain', strip: idx, gain_db: db });
   }
+  function onPan(idx, pan) {
+    if (state?.console_locked) return;
+    if (state?.strips[idx]) state.strips[idx].pan = pan;
+    const pct = Math.round(pan * 100);
+    const lbl = document.getElementById(`pan-lbl-${idx}`);
+    if (lbl) lbl.textContent = Math.abs(pct) < 3 ? 'C' : (pct < 0 ? 'L' + Math.abs(pct) : 'R' + pct);
+    sendCmd({ type: 'set_pan', strip: idx, pan });
+  }
   function onEq(idx, band, db) {
+    if (state?.console_locked) return;
     const lbl = document.getElementById(`eq-${idx}-${band}`);
     if (lbl) lbl.textContent = `${db > 0 ? '+' : ''}${db.toFixed(1)}`;
     sendCmd({ type: 'set_eq_band', strip: idx, band, value_db: db });

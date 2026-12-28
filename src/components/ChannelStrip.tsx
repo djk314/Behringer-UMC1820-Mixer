@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Power, Plus, Split, X } from 'lucide-react';
 import {
   AuxPairStereoState,
+  AuxPreFaderTuple,
   AuxSendsTuple,
   HardwareInputRoute,
   HardwareOutputRoute,
@@ -11,10 +12,12 @@ import {
   MAX_INSERTS_PER_STRIP,
   MeterLevel,
   MidiPortInfo,
+  MuteGroupsTuple,
   NUM_INPUT_STRIPS,
   StripState,
   formatInputRouteLabel,
   formatOutputRouteLabel,
+  formatPanLabel,
 } from '../types/mixer';
 import { Fader } from './Fader';
 import { RotaryKnob } from './RotaryKnob';
@@ -26,6 +29,9 @@ interface ChannelStripProps {
   anySoloActive: boolean;
   inputPairStereo: InputPairStereoState;
   auxPairStereo: AuxPairStereoState;
+  auxPreFader: AuxPreFaderTuple;
+  muteGroupsActive: MuteGroupsTuple;
+  locked?: boolean;
   hardwareChannels?: { in: number; out: number };
   midiPorts?: MidiPortInfo[];
   canMoveLeft?: boolean;
@@ -33,8 +39,10 @@ interface ChannelStripProps {
   onMoveStrip?: (stripId: string, delta: -1 | 1) => void;
   onToggleInputPair?: (pairIndex: number) => void;
   onToggleAuxPair?: (pairIndex: number) => void;
+  onToggleAuxPreFader?: (auxIdx: number) => void;
   onUpdate: (stripId: string, updater: (prev: StripState) => StripState) => void;
   onOpenInsertModal: (stripId: string, slotIndex: number) => void;
+  onOpenDynamicsModal: (stripId: string) => void;
 }
 
 const SOURCE_OPTIONS: { value: InputSourceKind; label: string }[] = [
@@ -80,6 +88,9 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
   anySoloActive,
   inputPairStereo,
   auxPairStereo,
+  auxPreFader,
+  muteGroupsActive,
+  locked = false,
   hardwareChannels = { in: 8, out: 10 },
   midiPorts = [],
   canMoveLeft = false,
@@ -87,18 +98,31 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
   onMoveStrip,
   onToggleInputPair,
   onToggleAuxPair,
+  onToggleAuxPreFader,
   onUpdate,
   onOpenInsertModal,
+  onOpenDynamicsModal,
 }) => {
   const isMaster = strip.kind === 'master';
   const isAux = strip.kind === 'aux';
   const isInput = strip.kind === 'input';
 
   const isDimmedBySolo = !isMaster && anySoloActive && !strip.solo;
+  const mutedByGroup =
+    !isMaster && strip.muteGroups.some((assigned, gIdx) => assigned && muteGroupsActive[gIdx]);
+  const dynActive =
+    strip.dynamics.hpfEnabled || strip.dynamics.gateEnabled || strip.dynamics.compEnabled;
+  const assignedMgs = strip.muteGroups
+    .map((v, i) => (v ? `M${i + 1}` : null))
+    .filter((x): x is string => x !== null);
   const inPairIndex = isInput ? Math.floor(strip.index / 2) : -1;
   const isInputStereo = isInput && inPairIndex >= 0 && inputPairStereo[inPairIndex];
   const auxPairIndex = isAux ? Math.floor((strip.index - NUM_INPUT_STRIPS) / 2) : -1;
   const isAuxStereo = isAux && auxPairIndex >= 0 && auxPairStereo[auxPairIndex];
+  const safeUpdate = (updater: (prev: StripState) => StripState) => {
+    if (locked) return;
+    onUpdate(strip.id, updater);
+  };
 
   const stripBg = isMaster
     ? 'bg-[var(--bg-strip-master)] border-amber-500/35'
@@ -172,6 +196,23 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
         <div className="text-[10px] font-mono text-[var(--text-muted)] truncate text-center">
           {strip.hardwareChannelLabel}
         </div>
+        {!isMaster && (assignedMgs.length > 0 || strip.dcaGroup !== null) && (
+          <div className="flex items-center justify-center gap-1 pt-0.5 flex-wrap">
+            {assignedMgs.map((lbl) => (
+              <span
+                key={lbl}
+                className="px-1 rounded bg-red-500/20 border border-red-400/40 text-[9px] font-mono text-red-200"
+              >
+                {lbl}
+              </span>
+            ))}
+            {strip.dcaGroup !== null && (
+              <span className="px-1 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-mono text-sky-200">
+                D{strip.dcaGroup + 1}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Top Hardware I/O Selector (every strip — inputs have BOTH input + output selectors) */}
@@ -323,19 +364,60 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       <div className="flex flex-col items-center justify-center gap-1.5 py-1 border-b border-[var(--border-main)]">
         {isInput ? (
           <>
-            <RotaryKnob
-              label="GAIN"
-              value={strip.gainDb}
-              min={-12}
-              max={24}
-              defaultValue={0}
-              unit="dB"
-              accentColor="#F59E0B"
-              size={36}
-              onChange={(val) =>
-                onUpdate(strip.id, (s) => ({ ...s, gainDb: val }))
-              }
-            />
+            <div className="w-full flex items-center justify-around gap-1">
+              <RotaryKnob
+                label="GAIN"
+                value={strip.gainDb}
+                min={-12}
+                max={24}
+                defaultValue={0}
+                unit="dB"
+                accentColor="#F59E0B"
+                size={34}
+                onChange={(val) => safeUpdate((s) => ({ ...s, gainDb: val }))}
+              />
+              <RotaryKnob
+                label={formatPanLabel(strip.pan)}
+                value={Math.round(strip.pan * 100)}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                unit=""
+                accentColor="#38BDF8"
+                size={30}
+                onChange={(val) => safeUpdate((s) => ({ ...s, pan: val / 100 }))}
+              />
+            </div>
+            <div className="w-full flex items-center gap-1">
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => safeUpdate((s) => ({ ...s, phaseInvert: !s.phaseInvert }))}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer disabled:opacity-50 ${
+                  strip.phaseInvert
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                    : 'bg-[var(--bg-control)] border-[var(--border-main)] text-[var(--text-muted)] hover:text-amber-300'
+                }`}
+                title="Phase / Polarity Invert (Ø)"
+              >
+                Ø
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenDynamicsModal(strip.id)}
+                className={`flex-1 flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
+                  dynActive
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                    : 'bg-[var(--bg-control)] border-[var(--border-main)] text-[var(--text-muted)] hover:border-slate-500'
+                }`}
+                title="Built-in HPF, Noise Gate, Compressor, MG & DCA"
+              >
+                <span>DYN</span>
+                {strip.dynamics.gateEnabled && meter.gateClosed && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                )}
+              </button>
+            </div>
             {onToggleInputPair && (
               <button
                 type="button"
@@ -408,16 +490,34 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
             </div>
           </>
         ) : (
-          <div className="h-[104px] flex flex-col items-center justify-center text-center px-1">
-            <span className="text-[10px] font-medium text-slate-400">
-              {isMaster
-                ? 'Master Bus'
-                : isAuxStereo
-                  ? 'Stereo Aux Bus'
-                  : 'Mono Aux Bus'}
-            </span>
+          <div className="min-h-[104px] w-full flex flex-col items-center justify-center gap-1.5 px-1">
+            {isAux && (
+              <RotaryKnob
+                label={formatPanLabel(strip.pan)}
+                value={Math.round(strip.pan * 100)}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                unit=""
+                accentColor="#38BDF8"
+                size={30}
+                onChange={(val) => safeUpdate((s) => ({ ...s, pan: val / 100 }))}
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenDynamicsModal(strip.id)}
+              className={`w-full py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
+                dynActive || strip.outputDelayMs > 0
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[var(--bg-control)] border-[var(--border-main)] text-[var(--text-muted)] hover:border-slate-500'
+              }`}
+              title="HPF, Gate, Compressor & Alignment Delay"
+            >
+              DYN {strip.outputDelayMs > 0 ? `· ${strip.outputDelayMs.toFixed(0)}ms` : ''}
+            </button>
             <span className="text-[10px] font-mono text-slate-500">
-              {isMaster ? 'No Gain / Solo' : 'No Gain'}
+              {isMaster ? 'No Gain / Solo' : isAuxStereo ? 'Stereo Aux Bus' : 'Mono Aux Bus'}
             </span>
           </div>
         )}
@@ -644,27 +744,49 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
             Aux Sends ({activeAuxSends.length})
           </span>
           <div className="grid grid-cols-2 gap-y-1.5 gap-x-1 place-items-center">
-            {activeAuxSends.map((sendItem) => (
-              <RotaryKnob
-                key={`${strip.id}-aux-${sendItem.auxIdx}`}
-                label={sendItem.label}
-                value={strip.auxSends[sendItem.auxIdx] ?? 0}
-                min={0}
-                max={100}
-                defaultValue={0}
-                unit="%"
-                bipolar={false}
-                accentColor="#10B981"
-                size={30}
-                onChange={(val) =>
-                  onUpdate(strip.id, (s) => {
-                    const nextAux = [...s.auxSends] as AuxSendsTuple;
-                    nextAux[sendItem.auxIdx] = val;
-                    return { ...s, auxSends: nextAux };
-                  })
-                }
-              />
-            ))}
+            {activeAuxSends.map((sendItem) => {
+              const isPre = Boolean(auxPreFader[sendItem.auxIdx]);
+              return (
+                <div
+                  key={`${strip.id}-aux-${sendItem.auxIdx}`}
+                  className="flex flex-col items-center gap-0.5"
+                >
+                  <RotaryKnob
+                    label={sendItem.label}
+                    value={strip.auxSends[sendItem.auxIdx] ?? 0}
+                    min={0}
+                    max={100}
+                    defaultValue={0}
+                    unit="%"
+                    bipolar={false}
+                    accentColor={isPre ? '#10B981' : '#38BDF8'}
+                    size={30}
+                    onChange={(val) =>
+                      safeUpdate((s) => {
+                        const nextAux = [...s.auxSends] as AuxSendsTuple;
+                        nextAux[sendItem.auxIdx] = val;
+                        return { ...s, auxSends: nextAux };
+                      })
+                    }
+                  />
+                  {onToggleAuxPreFader && (
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={() => onToggleAuxPreFader(sendItem.auxIdx)}
+                      className={`text-[8px] font-mono px-1 rounded border leading-tight cursor-pointer disabled:opacity-50 ${
+                        isPre
+                          ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
+                          : 'border-sky-500/40 text-sky-300 bg-sky-500/10'
+                      }`}
+                      title="Toggle global Pre-Fader / Post-Fader for this Aux bus"
+                    >
+                      {isPre ? 'PRE' : 'PST'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -680,11 +802,10 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
         {!isMaster && (
           <button
             type="button"
+            disabled={locked}
             aria-pressed={strip.solo}
-            onClick={() =>
-              onUpdate(strip.id, (s) => ({ ...s, solo: !s.solo }))
-            }
-            className={`flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-colors cursor-pointer whitespace-nowrap ${
+            onClick={() => safeUpdate((s) => ({ ...s, solo: !s.solo }))}
+            className={`flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
               strip.solo
                 ? 'bg-amber-400 text-slate-950 border-amber-300'
                 : 'bg-[var(--bg-control-alt)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-amber-500/50'
@@ -695,17 +816,18 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
         )}
         <button
           type="button"
-          aria-pressed={strip.mute}
-          onClick={() =>
-            onUpdate(strip.id, (s) => ({ ...s, mute: !s.mute }))
-          }
-          className={`flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-colors cursor-pointer whitespace-nowrap ${
+          disabled={locked}
+          aria-pressed={strip.mute || mutedByGroup}
+          onClick={() => safeUpdate((s) => ({ ...s, mute: !s.mute }))}
+          className={`flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
             strip.mute
               ? 'bg-red-500 text-white border-red-400'
-              : 'bg-[var(--bg-control-alt)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-red-500/50'
+              : mutedByGroup
+                ? 'bg-red-900/80 text-red-200 border-red-500/70'
+                : 'bg-[var(--bg-control-alt)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-red-500/50'
           }`}
         >
-          MUTE
+          {mutedByGroup && !strip.mute ? 'MG MUTE' : 'MUTE'}
         </button>
       </div>
 
@@ -714,9 +836,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
         <Fader
           valueDb={strip.volumeDb}
           label={`Volume ${strip.name}`}
-          onChange={(db) =>
-            onUpdate(strip.id, (s) => ({ ...s, volumeDb: db }))
-          }
+          onChange={(db) => safeUpdate((s) => ({ ...s, volumeDb: db }))}
           height={152}
         />
         <VuMeter level={meter} height={152} />

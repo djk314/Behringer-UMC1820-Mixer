@@ -16,14 +16,25 @@ import {
 } from 'lucide-react';
 import { WebAudioMixerEngine } from './audio/webAudioEngine';
 import { ChannelStrip } from './components/ChannelStrip';
+import { LiveControlStrip } from './components/LiveControlStrip';
 import { PluginModal } from './components/PluginModal';
 import { RemoteControlView, RemoteWsStatus } from './components/RemoteControlView';
 import { RoutingMatrixView } from './components/RoutingMatrixView';
+import { RtaAnalyzerPanel } from './components/RtaAnalyzerPanel';
 import { RustCodeExplorer } from './components/RustCodeExplorer';
+import { StripDynamicsModal } from './components/StripDynamicsModal';
 import {
   AudioBufferLatencyPreset,
   AuxPairStereoState,
+  AuxPreFaderTuple,
   AuxSendsTuple,
+  DEFAULT_AUX_PRE_FADER,
+  DEFAULT_DCA_LEVELS_DB,
+  DEFAULT_DCA_MUTES,
+  DEFAULT_MASTER_LIMITER,
+  DEFAULT_MUTE_GROUPS,
+  DcaLevelsTuple,
+  DcaMutesTuple,
   HardwareInputRoute,
   HardwareOutputRoute,
   InputPairStereoState,
@@ -31,16 +42,22 @@ import {
   MAX_AUX_PAIRS,
   MAX_INPUT_PAIRS,
   MAX_INSERTS_PER_STRIP,
+  MasterLimiterConfig,
   MeterLevel,
   MidiPortInfo,
+  MixerScene,
   MixerSetSnapshot,
+  MuteGroupsTuple,
   NUM_AUX_BUSES,
+  NUM_DCA_GROUPS,
   NUM_INPUT_STRIPS,
+  NUM_MUTE_GROUPS,
   PLUGIN_CATALOG,
   PlayerStatus,
   PluginDescriptor,
   StripState,
   UiThemeId,
+  createDefaultDynamics,
   formatInputRouteLabel,
   formatOutputRouteLabel,
 } from './types/mixer';
@@ -122,6 +139,12 @@ function createInitialStrips(): StripState[] {
       inputRoute,
       outputRoute: { kind: 'master' },
       gainDb: 0,
+      phaseInvert: false,
+      pan: 0,
+      dynamics: createDefaultDynamics(),
+      muteGroups: [...DEFAULT_MUTE_GROUPS] as MuteGroupsTuple,
+      dcaGroup: null,
+      outputDelayMs: 0,
       midiDevice: 'all',
       midiChannel: 0,
       inserts: createEmptyInserts(),
@@ -197,6 +220,12 @@ function createInitialStrips(): StripState[] {
       inputRoute: { kind: 'none' },
       outputRoute,
       gainDb: 0,
+      phaseInvert: false,
+      pan: 0,
+      dynamics: createDefaultDynamics(),
+      muteGroups: [...DEFAULT_MUTE_GROUPS] as MuteGroupsTuple,
+      dcaGroup: null,
+      outputDelayMs: 0,
       midiDevice: 'none',
       midiChannel: null,
       inserts: createEmptyInserts(),
@@ -233,6 +262,12 @@ function createInitialStrips(): StripState[] {
     inputRoute: { kind: 'none' },
     outputRoute: masterOut,
     gainDb: 0,
+    phaseInvert: false,
+    pan: 0,
+    dynamics: createDefaultDynamics(),
+    muteGroups: [...DEFAULT_MUTE_GROUPS] as MuteGroupsTuple,
+    dcaGroup: null,
+    outputDelayMs: 0,
     midiDevice: 'none',
     midiChannel: null,
     inserts: createEmptyInserts(),
@@ -264,6 +299,12 @@ function normalizeLoadedSnapshot(raw: unknown): {
   strips: StripState[];
   inputPairStereo: InputPairStereoState;
   auxPairStereo: AuxPairStereoState;
+  auxPreFader: AuxPreFaderTuple;
+  muteGroupsActive: MuteGroupsTuple;
+  dcaLevelsDb: DcaLevelsTuple;
+  dcaMutes: DcaMutesTuple;
+  scenes: MixerScene[];
+  masterLimiter: MasterLimiterConfig;
   inputOrder: number[];
   bufferFrames?: AudioBufferLatencyPreset;
   playerLoop?: boolean;
@@ -357,6 +398,23 @@ function normalizeLoadedSnapshot(raw: unknown): {
       inputRoute: loaded.inputRoute ?? target.inputRoute,
       outputRoute,
       gainDb: typeof loaded.gainDb === 'number' ? loaded.gainDb : target.gainDb,
+      phaseInvert: Boolean(loaded.phaseInvert),
+      pan: typeof loaded.pan === 'number' ? Math.max(-1, Math.min(1, loaded.pan)) : 0,
+      dynamics: {
+        ...createDefaultDynamics(),
+        ...(loaded.dynamics && typeof loaded.dynamics === 'object' ? loaded.dynamics : {}),
+      },
+      muteGroups: Array.isArray(loaded.muteGroups)
+        ? ([0, 1, 2, 3].map((idx) => Boolean(loaded.muteGroups?.[idx])) as MuteGroupsTuple)
+        : ([...DEFAULT_MUTE_GROUPS] as MuteGroupsTuple),
+      dcaGroup:
+        typeof loaded.dcaGroup === 'number' && loaded.dcaGroup >= 0 && loaded.dcaGroup < NUM_DCA_GROUPS
+          ? loaded.dcaGroup
+          : null,
+      outputDelayMs:
+        typeof loaded.outputDelayMs === 'number'
+          ? Math.max(0, Math.min(100, loaded.outputDelayMs))
+          : 0,
       midiDevice:
         target.kind === 'input'
           ? typeof loaded.midiDevice === 'string'
@@ -397,10 +455,46 @@ function normalizeLoadedSnapshot(raw: unknown): {
       ? (obj.bufferFrames as AudioBufferLatencyPreset)
       : undefined;
 
+  const auxPreFader: AuxPreFaderTuple = Array.isArray(obj.auxPreFader)
+    ? (Array.from({ length: NUM_AUX_BUSES }, (_, i) => Boolean(obj.auxPreFader?.[i])) as AuxPreFaderTuple)
+    : ([...DEFAULT_AUX_PRE_FADER] as AuxPreFaderTuple);
+
+  const muteGroupsActive: MuteGroupsTuple = Array.isArray(obj.muteGroupsActive)
+    ? (Array.from({ length: NUM_MUTE_GROUPS }, (_, i) => Boolean(obj.muteGroupsActive?.[i])) as MuteGroupsTuple)
+    : ([...DEFAULT_MUTE_GROUPS] as MuteGroupsTuple);
+
+  const dcaLevelsDb: DcaLevelsTuple = Array.isArray(obj.dcaLevelsDb)
+    ? (Array.from({ length: NUM_DCA_GROUPS }, (_, i) =>
+        typeof obj.dcaLevelsDb?.[i] === 'number' ? obj.dcaLevelsDb[i] : 0
+      ) as DcaLevelsTuple)
+    : ([...DEFAULT_DCA_LEVELS_DB] as DcaLevelsTuple);
+
+  const dcaMutes: DcaMutesTuple = Array.isArray(obj.dcaMutes)
+    ? (Array.from({ length: NUM_DCA_GROUPS }, (_, i) => Boolean(obj.dcaMutes?.[i])) as DcaMutesTuple)
+    : ([...DEFAULT_DCA_MUTES] as DcaMutesTuple);
+
+  const scenes: MixerScene[] = Array.isArray(obj.scenes) ? obj.scenes : [];
+  const masterLimiter: MasterLimiterConfig = {
+    enabled:
+      typeof obj.masterLimiter?.enabled === 'boolean'
+        ? obj.masterLimiter.enabled
+        : DEFAULT_MASTER_LIMITER.enabled,
+    ceilingDb:
+      typeof obj.masterLimiter?.ceilingDb === 'number'
+        ? Math.max(-12, Math.min(0, obj.masterLimiter.ceilingDb))
+        : DEFAULT_MASTER_LIMITER.ceilingDb,
+  };
+
   return {
     strips: base.map((b) => baseById.get(b.id) ?? b),
     inputPairStereo,
     auxPairStereo,
+    auxPreFader,
+    muteGroupsActive,
+    dcaLevelsDb,
+    dcaMutes,
+    scenes,
+    masterLimiter,
     inputOrder: normalizeInputOrder(obj.inputOrder),
     bufferFrames: validBuf,
     playerLoop: typeof obj.playerLoop === 'boolean' ? obj.playerLoop : undefined,
@@ -443,6 +537,28 @@ export default function App() {
   const [auxPairStereo, setAuxPairStereo] = useState<AuxPairStereoState>(
     () => [...DEFAULT_AUX_PAIRS] as AuxPairStereoState
   );
+  const [auxPreFader, setAuxPreFader] = useState<AuxPreFaderTuple>(
+    () => [...DEFAULT_AUX_PRE_FADER] as AuxPreFaderTuple
+  );
+  const [muteGroupsActive, setMuteGroupsActive] = useState<MuteGroupsTuple>(
+    () => [...DEFAULT_MUTE_GROUPS] as MuteGroupsTuple
+  );
+  const [dcaLevelsDb, setDcaLevelsDb] = useState<DcaLevelsTuple>(
+    () => [...DEFAULT_DCA_LEVELS_DB] as DcaLevelsTuple
+  );
+  const [dcaMutes, setDcaMutes] = useState<DcaMutesTuple>(
+    () => [...DEFAULT_DCA_MUTES] as DcaMutesTuple
+  );
+  const [scenes, setScenes] = useState<MixerScene[]>([]);
+  const [activeSceneId, setActiveSceneId] = useState<string | null>(null);
+  const [masterLimiter, setMasterLimiter] = useState<MasterLimiterConfig>(() => ({
+    ...DEFAULT_MASTER_LIMITER,
+  }));
+  const [locked, setLocked] = useState(false);
+  const [showRta, setShowRta] = useState(false);
+  const [dynModalStripId, setDynModalStripId] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordElapsedSecs, setRecordElapsedSecs] = useState(0);
   const [bufferFrames, setBufferFrames] = useState<AudioBufferLatencyPreset>(128);
   const [engineRunning, setEngineRunning] = useState(false);
   const [sampleRate, setSampleRate] = useState(48000);
@@ -621,6 +737,39 @@ export default function App() {
                       ? formatInputRouteLabel(inputRoute)
                       : formatOutputRouteLabel(outputRoute),
                   gainDb: typeof remote.gain_db === 'number' ? remote.gain_db : localStrip.gainDb,
+                  phaseInvert:
+                    typeof remote.phase_invert === 'boolean'
+                      ? remote.phase_invert
+                      : localStrip.phaseInvert,
+                  pan: typeof remote.pan === 'number' ? remote.pan : localStrip.pan,
+                  outputDelayMs:
+                    typeof remote.output_delay_ms === 'number'
+                      ? remote.output_delay_ms
+                      : localStrip.outputDelayMs,
+                  muteGroups: Array.isArray(remote.mute_groups)
+                    ? ([0, 1, 2, 3].map((g) => Boolean(remote.mute_groups[g])) as MuteGroupsTuple)
+                    : localStrip.muteGroups,
+                  dcaGroup:
+                    remote.dca_group === null
+                      ? null
+                      : typeof remote.dca_group === 'number'
+                        ? remote.dca_group
+                        : localStrip.dcaGroup,
+                  dynamics: remote.dynamics
+                    ? {
+                        hpfEnabled: Boolean(remote.dynamics.hpf_enabled),
+                        hpfFreqHz: Number(remote.dynamics.hpf_freq_hz) || 80,
+                        gateEnabled: Boolean(remote.dynamics.gate_enabled),
+                        gateThresholdDb: Number(remote.dynamics.gate_threshold_db) ?? -45,
+                        gateReleaseMs: Number(remote.dynamics.gate_release_ms) || 120,
+                        compEnabled: Boolean(remote.dynamics.comp_enabled),
+                        compThresholdDb: Number(remote.dynamics.comp_threshold_db) ?? -18,
+                        compRatio: Number(remote.dynamics.comp_ratio) || 3,
+                        compAttackMs: Number(remote.dynamics.comp_attack_ms) || 10,
+                        compReleaseMs: Number(remote.dynamics.comp_release_ms) || 120,
+                        compMakeupDb: Number(remote.dynamics.comp_makeup_db) || 0,
+                      }
+                    : localStrip.dynamics,
                   midiDevice,
                   midiChannel,
                   solo: Boolean(remote.solo),
@@ -639,6 +788,27 @@ export default function App() {
                 };
               })
             );
+            if (Array.isArray(msg.aux_pre_fader) && msg.aux_pre_fader.length === NUM_AUX_BUSES) {
+              setAuxPreFader(msg.aux_pre_fader.map(Boolean) as AuxPreFaderTuple);
+            }
+            if (Array.isArray(msg.mute_groups_active) && msg.mute_groups_active.length === NUM_MUTE_GROUPS) {
+              setMuteGroupsActive(msg.mute_groups_active.map(Boolean) as MuteGroupsTuple);
+            }
+            if (Array.isArray(msg.dca_levels_db) && msg.dca_levels_db.length === NUM_DCA_GROUPS) {
+              setDcaLevelsDb(msg.dca_levels_db.map(Number) as DcaLevelsTuple);
+            }
+            if (Array.isArray(msg.dca_mutes) && msg.dca_mutes.length === NUM_DCA_GROUPS) {
+              setDcaMutes(msg.dca_mutes.map(Boolean) as DcaMutesTuple);
+            }
+            if (msg.master_limiter) {
+              setMasterLimiter({
+                enabled: Boolean(msg.master_limiter.enabled),
+                ceilingDb: Number(msg.master_limiter.ceiling_db) ?? -0.5,
+              });
+            }
+            if (typeof msg.console_locked === 'boolean') {
+              setLocked(msg.console_locked);
+            }
             if (msg.player) {
               setPlayerLoop(Boolean(msg.player.loop_enabled));
               if (typeof msg.player.gain === 'number') setPlayerGain(msg.player.gain);
@@ -771,16 +941,27 @@ export default function App() {
     };
   }, [openMenu]);
 
+  const liveSyncOptions = useMemo(
+    () => ({
+      auxPreFader,
+      muteGroupsActive,
+      dcaLevelsDb,
+      dcaMutes,
+      masterLimiter,
+    }),
+    [auxPreFader, muteGroupsActive, dcaLevelsDb, dcaMutes, masterLimiter]
+  );
+
   // Sync mixer state into Web Audio DSP graph whenever parameters change
   useEffect(() => {
     if (engineRef.current && engineRunning) {
-      engineRef.current.syncAll(strips, inputPairStereo, auxPairStereo);
+      engineRef.current.syncAll(strips, inputPairStereo, auxPairStereo, liveSyncOptions);
     }
-  }, [strips, inputPairStereo, auxPairStereo, engineRunning]);
+  }, [strips, inputPairStereo, auxPairStereo, liveSyncOptions, engineRunning]);
 
-  // 60fps real-time VU metering & player transport progress loop
+  // 60fps real-time VU metering, gate/comp telemetry, recorder timer & player transport loop
   useEffect(() => {
-    if (!engineRunning && !playerStatus.playing) {
+    if (!engineRunning && !playerStatus.playing && !isRecording) {
       if (!engineRunning && wsStatus !== 'connected') setMeters({});
       return;
     }
@@ -790,6 +971,9 @@ export default function App() {
         if (engineRunning) {
           setMeters(engineRef.current.readMeters());
         }
+        if (engineRef.current.isRecording()) {
+          setRecordElapsedSecs(engineRef.current.getRecordElapsedSecs());
+        }
         const status = engineRef.current.getPlayerStatus();
         setPlayerStatus(status);
       }
@@ -797,7 +981,7 @@ export default function App() {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [engineRunning, playerStatus.playing, wsStatus]);
+  }, [engineRunning, playerStatus.playing, isRecording, wsStatus]);
 
   const showTemporaryNotice = useCallback((msg: string) => {
     setSetNotice(msg);
@@ -813,8 +997,8 @@ export default function App() {
       await engine.stop();
       setEngineRunning(false);
     } else {
-      await engine.setBufferSize(bufferFrames, strips, inputPairStereo, auxPairStereo);
-      await engine.start(strips, inputPairStereo, auxPairStereo);
+      await engine.setBufferSize(bufferFrames, strips, inputPairStereo, auxPairStereo, liveSyncOptions);
+      await engine.start(strips, inputPairStereo, auxPairStereo, liveSyncOptions);
       engine.setPlayerLoop(playerLoop);
       engine.setPlayerGain(playerGain);
       engine.setPlayerTarget(playerTargetStripId);
@@ -838,6 +1022,40 @@ export default function App() {
           }
           if (next.gainDb !== s.gainDb) {
             sendRemoteCmd({ type: 'set_gain', strip: idx, gain_db: next.gainDb });
+          }
+          if (next.phaseInvert !== s.phaseInvert) {
+            sendRemoteCmd({ type: 'set_phase_invert', strip: idx, inverted: next.phaseInvert });
+          }
+          if (next.pan !== s.pan) {
+            sendRemoteCmd({ type: 'set_pan', strip: idx, pan: next.pan });
+          }
+          if (next.outputDelayMs !== s.outputDelayMs) {
+            sendRemoteCmd({ type: 'set_delay_ms', strip: idx, delay_ms: next.outputDelayMs });
+          }
+          if (JSON.stringify(next.dynamics) !== JSON.stringify(s.dynamics)) {
+            sendRemoteCmd({
+              type: 'set_dynamics',
+              strip: idx,
+              dynamics: {
+                hpf_enabled: next.dynamics.hpfEnabled,
+                hpf_freq_hz: next.dynamics.hpfFreqHz,
+                gate_enabled: next.dynamics.gateEnabled,
+                gate_threshold_db: next.dynamics.gateThresholdDb,
+                gate_release_ms: next.dynamics.gateReleaseMs,
+                comp_enabled: next.dynamics.compEnabled,
+                comp_threshold_db: next.dynamics.compThresholdDb,
+                comp_ratio: next.dynamics.compRatio,
+                comp_attack_ms: next.dynamics.compAttackMs,
+                comp_release_ms: next.dynamics.compReleaseMs,
+                comp_makeup_db: next.dynamics.compMakeupDb,
+              },
+            });
+          }
+          if (JSON.stringify(next.muteGroups) !== JSON.stringify(s.muteGroups)) {
+            sendRemoteCmd({ type: 'set_strip_mute_groups', strip: idx, mute_groups: next.muteGroups });
+          }
+          if (next.dcaGroup !== s.dcaGroup) {
+            sendRemoteCmd({ type: 'set_strip_dca_group', strip: idx, dca_group: next.dcaGroup });
           }
           if (next.mute !== s.mute) {
             sendRemoteCmd({ type: 'set_mute', strip: idx, mute: next.mute });
@@ -912,6 +1130,182 @@ export default function App() {
         return next;
       })
     );
+  };
+
+  const handleToggleAuxPreFader = (auxIdx: number) => {
+    if (locked || auxIdx < 0 || auxIdx >= NUM_AUX_BUSES) return;
+    setAuxPreFader((prev) => {
+      const next = [...prev] as AuxPreFaderTuple;
+      next[auxIdx] = !next[auxIdx];
+      sendRemoteCmd({ type: 'set_aux_pre_fader', aux_idx: auxIdx, pre_fader: next[auxIdx] });
+      return next;
+    });
+  };
+
+  const handleToggleMuteGroup = (groupIdx: number) => {
+    if (groupIdx < 0 || groupIdx >= NUM_MUTE_GROUPS) return;
+    setMuteGroupsActive((prev) => {
+      const next = [...prev] as MuteGroupsTuple;
+      next[groupIdx] = !next[groupIdx];
+      sendRemoteCmd({ type: 'toggle_mute_group', group: groupIdx, active: next[groupIdx] });
+      return next;
+    });
+  };
+
+  const handleChangeDcaLevel = (dcaIdx: number, db: number) => {
+    if (locked || dcaIdx < 0 || dcaIdx >= NUM_DCA_GROUPS) return;
+    const clamped = Math.max(-60, Math.min(12, db));
+    setDcaLevelsDb((prev) => {
+      const next = [...prev] as DcaLevelsTuple;
+      next[dcaIdx] = clamped;
+      return next;
+    });
+    sendRemoteCmd({ type: 'set_dca_level', dca: dcaIdx, level_db: clamped });
+  };
+
+  const handleToggleDcaMute = (dcaIdx: number) => {
+    if (locked || dcaIdx < 0 || dcaIdx >= NUM_DCA_GROUPS) return;
+    setDcaMutes((prev) => {
+      const next = [...prev] as DcaMutesTuple;
+      next[dcaIdx] = !next[dcaIdx];
+      sendRemoteCmd({ type: 'set_dca_mute', dca: dcaIdx, mute: next[dcaIdx] });
+      return next;
+    });
+  };
+
+  const captureSceneSnapshot = (id: string, name: string): MixerScene => ({
+    id,
+    name,
+    strips: strips.map((s) => ({
+      id: s.id,
+      volumeDb: s.volumeDb,
+      gainDb: s.gainDb,
+      pan: s.pan,
+      phaseInvert: s.phaseInvert,
+      mute: s.mute,
+      solo: s.solo,
+      eq: { ...s.eq },
+      dynamics: { ...s.dynamics },
+      auxSends: [...s.auxSends] as AuxSendsTuple,
+      muteGroups: [...s.muteGroups] as MuteGroupsTuple,
+      dcaGroup: s.dcaGroup,
+      outputDelayMs: s.outputDelayMs,
+    })),
+    auxPreFader: [...auxPreFader] as AuxPreFaderTuple,
+    muteGroupsActive: [...muteGroupsActive] as MuteGroupsTuple,
+    dcaLevelsDb: [...dcaLevelsDb] as DcaLevelsTuple,
+    dcaMutes: [...dcaMutes] as DcaMutesTuple,
+    masterLimiter: { ...masterLimiter },
+  });
+
+  const handleSaveNewScene = (name: string) => {
+    if (locked) return;
+    const id = `sc-${Date.now()}`;
+    const snap = captureSceneSnapshot(id, name);
+    setScenes((prev) => [...prev, snap]);
+    setActiveSceneId(id);
+    showTemporaryNotice(`Scene saved: ${name}`);
+  };
+
+  const handleUpdateScene = (sceneId: string) => {
+    if (locked) return;
+    setScenes((prev) =>
+      prev.map((sc) => (sc.id === sceneId ? captureSceneSnapshot(sc.id, sc.name) : sc))
+    );
+    showTemporaryNotice('Scene updated');
+  };
+
+  const handleDeleteScene = (sceneId: string) => {
+    if (locked) return;
+    setScenes((prev) => prev.filter((sc) => sc.id !== sceneId));
+    setActiveSceneId((curr) => (curr === sceneId ? null : curr));
+    showTemporaryNotice('Scene deleted');
+  };
+
+  const handleRecallScene = useCallback(
+    (sceneId: string) => {
+      if (locked) return;
+      const sc = scenes.find((x) => x.id === sceneId);
+      if (!sc) return;
+      const byId = new Map(sc.strips.map((st) => [st.id, st]));
+      setStrips((prev) =>
+        prev.map((s) => {
+          const saved = byId.get(s.id);
+          if (!saved) return s;
+          return {
+            ...s,
+            volumeDb: saved.volumeDb,
+            gainDb: saved.gainDb,
+            pan: saved.pan,
+            phaseInvert: saved.phaseInvert,
+            mute: saved.mute,
+            solo: saved.solo,
+            eq: { ...saved.eq },
+            dynamics: { ...saved.dynamics },
+            auxSends: [...saved.auxSends] as AuxSendsTuple,
+            muteGroups: [...saved.muteGroups] as MuteGroupsTuple,
+            dcaGroup: saved.dcaGroup,
+            outputDelayMs: saved.outputDelayMs,
+          };
+        })
+      );
+      setAuxPreFader([...sc.auxPreFader] as AuxPreFaderTuple);
+      setMuteGroupsActive([...sc.muteGroupsActive] as MuteGroupsTuple);
+      setDcaLevelsDb([...sc.dcaLevelsDb] as DcaLevelsTuple);
+      setDcaMutes([...sc.dcaMutes] as DcaMutesTuple);
+      setMasterLimiter({ ...sc.masterLimiter });
+      setActiveSceneId(sceneId);
+      showTemporaryNotice(`Scene recalled: ${sc.name}`);
+    },
+    [locked, scenes, showTemporaryNotice]
+  );
+
+  // Keyboard shortcuts 1..9 for quick scene recall
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (locked || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < 9 && scenes[idx]) {
+        handleRecallScene(scenes[idx].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [locked, scenes, handleRecallScene]);
+
+  const handleToggleRecording = async () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (isRecording) {
+      const wav = engine.stopRecording();
+      setIsRecording(false);
+      setRecordElapsedSecs(0);
+      if (wav) {
+        const url = URL.createObjectURL(wav);
+        const a = document.createElement('a');
+        a.href = url;
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        a.download = `umc1820-live-${stamp}.wav`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showTemporaryNotice('Master stereo WAV downloaded');
+      }
+    } else {
+      if (!engineRunning) {
+        await engine.start(strips, inputPairStereo, auxPairStereo, liveSyncOptions);
+        setSampleRate(engine.getSampleRate());
+        setEngineRunning(true);
+      }
+      if (engine.startRecording()) {
+        setIsRecording(true);
+        setRecordElapsedSecs(0);
+        showTemporaryNotice('Recording master stereo mix...');
+      }
+    }
   };
 
   const handleAssignAllInputMidiDevice = (device: string) => {
@@ -1175,9 +1569,15 @@ export default function App() {
 
   const handleSaveSet = () => {
     const snapshot: MixerSetSnapshot = {
-      version: 4,
+      version: 5,
       inputPairStereo,
       auxPairStereo,
+      auxPreFader,
+      muteGroupsActive,
+      dcaLevelsDb,
+      dcaMutes,
+      scenes,
+      masterLimiter,
       inputOrder,
       bufferFrames,
       strips,
@@ -1213,6 +1613,13 @@ export default function App() {
       setStrips(normalized.strips);
       setInputPairStereo(normalized.inputPairStereo);
       setAuxPairStereo(normalized.auxPairStereo);
+      setAuxPreFader(normalized.auxPreFader);
+      setMuteGroupsActive(normalized.muteGroupsActive);
+      setDcaLevelsDb(normalized.dcaLevelsDb);
+      setDcaMutes(normalized.dcaMutes);
+      setScenes(normalized.scenes);
+      setMasterLimiter(normalized.masterLimiter);
+      setActiveSceneId(null);
       setInputOrder(normalized.inputOrder);
       if (normalized.bufferFrames !== undefined) {
         setBufferFrames(normalized.bufferFrames);
@@ -2243,6 +2650,52 @@ export default function App() {
       <main className="flex-1 p-5 overflow-x-hidden">
         {activeTab === 'console' && (
           <div className="flex flex-col gap-2">
+            <LiveControlStrip
+              locked={locked}
+              onToggleLock={() => {
+                setLocked((prev) => {
+                  const next = !prev;
+                  sendRemoteCmd({ type: 'set_lock', locked: next });
+                  return next;
+                });
+              }}
+              muteGroupsActive={muteGroupsActive}
+              onToggleMuteGroup={handleToggleMuteGroup}
+              dcaLevelsDb={dcaLevelsDb}
+              dcaMutes={dcaMutes}
+              onChangeDcaLevel={handleChangeDcaLevel}
+              onToggleDcaMute={handleToggleDcaMute}
+              scenes={scenes}
+              activeSceneId={activeSceneId}
+              onSaveNewScene={handleSaveNewScene}
+              onRecallScene={handleRecallScene}
+              onUpdateScene={handleUpdateScene}
+              onDeleteScene={handleDeleteScene}
+              masterLimiter={masterLimiter}
+              onChangeMasterLimiter={(next) => {
+                if (locked) return;
+                setMasterLimiter(next);
+                sendRemoteCmd({
+                  type: 'set_master_limiter',
+                  enabled: next.enabled,
+                  ceiling_db: next.ceilingDb,
+                });
+              }}
+              showRta={showRta}
+              onToggleRta={() => setShowRta((v) => !v)}
+              isRecording={isRecording}
+              recordElapsedSecs={recordElapsedSecs}
+              onToggleRecording={() => void handleToggleRecording()}
+            />
+
+            {showRta && (
+              <RtaAnalyzerPanel
+                readSpectrum={() => engineRef.current?.readRtaSpectrum() ?? null}
+                engineRunning={engineRunning}
+                onClose={() => setShowRta(false)}
+              />
+            )}
+
             <div
               ref={consoleViewportRef}
               style={{
@@ -2273,16 +2726,21 @@ export default function App() {
                             anySoloActive={anySoloActive}
                             inputPairStereo={inputPairStereo}
                             auxPairStereo={auxPairStereo}
+                            auxPreFader={auxPreFader}
+                            muteGroupsActive={muteGroupsActive}
+                            locked={locked}
                             hardwareChannels={activeHwCaps}
                             midiPorts={effectiveMidiPorts}
                             canMoveLeft={activePos > 0}
                             canMoveRight={activePos >= 0 && activePos + 1 < activeInputStrips.length}
                             onMoveStrip={handleMoveInputStrip}
                             onToggleInputPair={handleToggleInputPair}
+                            onToggleAuxPreFader={handleToggleAuxPreFader}
                             onUpdate={handleUpdateStrip}
-                            onOpenInsertModal={(stripId, slotIndex) =>
-                              setInsertTarget({ stripId, slotIndex })
-                            }
+                            onOpenInsertModal={(stripId, slotIndex) => {
+                              if (!locked) setInsertTarget({ stripId, slotIndex });
+                            }}
+                            onOpenDynamicsModal={(stripId) => setDynModalStripId(stripId)}
                           />
                         );
                       })}
@@ -2309,12 +2767,17 @@ export default function App() {
                           anySoloActive={anySoloActive}
                           inputPairStereo={inputPairStereo}
                           auxPairStereo={auxPairStereo}
+                          auxPreFader={auxPreFader}
+                          muteGroupsActive={muteGroupsActive}
+                          locked={locked}
                           hardwareChannels={activeHwCaps}
                           onToggleAuxPair={handleToggleAuxPair}
+                          onToggleAuxPreFader={handleToggleAuxPreFader}
                           onUpdate={handleUpdateStrip}
-                          onOpenInsertModal={(stripId, slotIndex) =>
-                            setInsertTarget({ stripId, slotIndex })
-                          }
+                          onOpenInsertModal={(stripId, slotIndex) => {
+                            if (!locked) setInsertTarget({ stripId, slotIndex });
+                          }}
+                          onOpenDynamicsModal={(stripId) => setDynModalStripId(stripId)}
                         />
                       ))}
                     </div>
@@ -2337,11 +2800,15 @@ export default function App() {
                       anySoloActive={anySoloActive}
                       inputPairStereo={inputPairStereo}
                       auxPairStereo={auxPairStereo}
+                      auxPreFader={auxPreFader}
+                      muteGroupsActive={muteGroupsActive}
+                      locked={locked}
                       hardwareChannels={activeHwCaps}
                       onUpdate={handleUpdateStrip}
-                      onOpenInsertModal={(stripId, slotIndex) =>
-                        setInsertTarget({ stripId, slotIndex })
-                      }
+                      onOpenInsertModal={(stripId, slotIndex) => {
+                        if (!locked) setInsertTarget({ stripId, slotIndex });
+                      }}
+                      onOpenDynamicsModal={(stripId) => setDynModalStripId(stripId)}
                     />
                   </div>
                 )}
@@ -2369,9 +2836,11 @@ export default function App() {
             strips={strips}
             inputPairStereo={inputPairStereo}
             auxPairStereo={auxPairStereo}
+            auxPreFader={auxPreFader}
             onUpdateStrip={handleUpdateStrip}
             onToggleInputPair={handleToggleInputPair}
             onToggleAuxPair={handleToggleAuxPair}
+            onToggleAuxPreFader={handleToggleAuxPreFader}
           />
         )}
 
@@ -2399,6 +2868,17 @@ export default function App() {
         onUpdateParam={handleUpdatePluginParam}
         onToggleBypass={handleTogglePluginBypass}
         onResetParams={handleResetPluginParams}
+      />
+
+      {/* Strip Dynamics / HPF / MG / DCA / Delay Modal */}
+      <StripDynamicsModal
+        strip={dynModalStripId ? strips.find((s) => s.id === dynModalStripId) ?? null : null}
+        meter={dynModalStripId ? meters[dynModalStripId] : undefined}
+        auxPreFader={auxPreFader}
+        locked={locked}
+        onClose={() => setDynModalStripId(null)}
+        onUpdateStrip={handleUpdateStrip}
+        onToggleAuxPreFader={handleToggleAuxPreFader}
       />
     </div>
   );

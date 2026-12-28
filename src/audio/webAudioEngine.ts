@@ -1,10 +1,20 @@
 import {
   AuxPairStereoState,
+  AuxPreFaderTuple,
+  DEFAULT_AUX_PRE_FADER,
+  DEFAULT_DCA_LEVELS_DB,
+  DEFAULT_DCA_MUTES,
+  DEFAULT_MASTER_LIMITER,
+  DEFAULT_MUTE_GROUPS,
+  DcaLevelsTuple,
+  DcaMutesTuple,
   DspEffectType,
   InputPairStereoState,
   InputSourceKind,
   InsertPluginSlot,
+  MasterLimiterConfig,
   MeterLevel,
+  MuteGroupsTuple,
   NUM_AUX_BUSES,
   PlayerStatus,
   StripState,
@@ -20,6 +30,22 @@ export function gainToDb(gain: number): number {
   return Math.max(-60, Math.min(12, 20 * Math.log10(gain)));
 }
 
+export interface LiveSyncOptions {
+  auxPreFader: AuxPreFaderTuple;
+  muteGroupsActive: MuteGroupsTuple;
+  dcaLevelsDb: DcaLevelsTuple;
+  dcaMutes: DcaMutesTuple;
+  masterLimiter: MasterLimiterConfig;
+}
+
+const DEFAULT_LIVE_OPTIONS: LiveSyncOptions = {
+  auxPreFader: DEFAULT_AUX_PRE_FADER,
+  muteGroupsActive: DEFAULT_MUTE_GROUPS,
+  dcaLevelsDb: DEFAULT_DCA_LEVELS_DB,
+  dcaMutes: DEFAULT_DCA_MUTES,
+  masterLimiter: DEFAULT_MASTER_LIMITER,
+};
+
 interface InsertNodeBundle {
   input: AudioNode;
   output: AudioNode;
@@ -31,6 +57,16 @@ interface InsertNodeBundle {
 interface StripAudioChain {
   inputSum: GainNode;
   trimGain: GainNode;
+  phaseGain: GainNode;
+  hpfFilter: BiquadFilterNode;
+  gateAnalyser: AnalyserNode;
+  gateGain: GainNode;
+  compInput: GainNode;
+  compDry: GainNode;
+  compWet: GainNode;
+  compNode: DynamicsCompressorNode;
+  compMakeup: GainNode;
+  compOutput: GainNode;
   insertsInput: GainNode;
   insertsOutput: GainNode;
   eqLow: BiquadFilterNode;
@@ -38,17 +74,26 @@ interface StripAudioChain {
   eqMid: BiquadFilterNode;
   eqHighMid: BiquadFilterNode;
   eqHigh: BiquadFilterNode;
+  panNode: StereoPannerNode;
   muteSoloGain: GainNode;
   faderGain: GainNode;
+  dcaGain: GainNode;
+  delayNode: DelayNode;
   outRouteGain: GainNode;
   analyserL: AnalyserNode;
   analyserR: AnalyserNode;
   splitter: ChannelSplitterNode;
-  auxSends: GainNode[];
+  auxPreSends: GainNode[];
+  auxPostSends: GainNode[];
   activeInserts: InsertNodeBundle[];
   sourceStopper: (() => void) | null;
   currentSource: InputSourceKind;
   clipHoldUntil: number;
+  gateEnabled: boolean;
+  gateThresholdDb: number;
+  gateReleaseMs: number;
+  gateIsClosed: boolean;
+  compEnabled: boolean;
 }
 
 function createSaturationCurve(amount: number): Float32Array<ArrayBuffer> {
@@ -229,11 +274,78 @@ function buildInsertNode(ctx: AudioContext, slot: InsertPluginSlot): InsertNodeB
   };
 }
 
+function encodeStereoWav(
+  chunksL: Float32Array[],
+  chunksR: Float32Array[],
+  sampleRate: number
+): Blob {
+  let totalSamples = 0;
+  for (const c of chunksL) totalSamples += c.length;
+  const numChannels = 2;
+  const bytesPerSample = 2;
+  const blockAlign = numChannels * bytesPerSample;
+  const dataSize = totalSamples * blockAlign;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true); // 16-bit
+  writeAscii(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let ci = 0; ci < chunksL.length; ci++) {
+    const l = chunksL[ci];
+    const r = chunksR[ci];
+    for (let i = 0; i < l.length; i++) {
+      const sL = Math.max(-1, Math.min(1, l[i] ?? 0));
+      const sR = Math.max(-1, Math.min(1, r[i] ?? 0));
+      view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7fff, true);
+      offset += 2;
+      view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
 export class WebAudioMixerEngine {
   private ctx: AudioContext | null = null;
   private chains = new Map<string, StripAudioChain>();
   private timeDomainBuffer = new Float32Array(512);
+  private rtaFreqBuffer = new Float32Array(1024);
   private running = false;
+
+  // Master safety limiter & RTA spectrum analyzer
+  private masterLimiterDry: GainNode | null = null;
+  private masterLimiterWet: GainNode | null = null;
+  private masterLimiterNode: DynamicsCompressorNode | null = null;
+  private masterLimiterOut: GainNode | null = null;
+  private masterRtaAnalyser: AnalyserNode | null = null;
+  private masterLimiterEnabled = true;
+
+  // Live Stereo WAV recorder
+  private recProcessor: ScriptProcessorNode | null = null;
+  private recSinkGain: GainNode | null = null;
+  private recording = false;
+  private recChunksL: Float32Array[] = [];
+  private recChunksR: Float32Array[] = [];
+  private recStartedAtMs = 0;
 
   // Audio file player (MP3 / WAV)
   private playerBuffer: AudioBuffer | null = null;
@@ -272,6 +384,62 @@ export class WebAudioMixerEngine {
     return (this.bufferFrames / this.getSampleRate()) * 1000;
   }
 
+  public isRecording(): boolean {
+    return this.recording;
+  }
+
+  public getRecordElapsedSecs(): number {
+    if (!this.recording) return 0;
+    return Math.max(0, (performance.now() - this.recStartedAtMs) / 1000);
+  }
+
+  public startRecording(): boolean {
+    if (!this.ctx || !this.masterLimiterOut || this.recording) return false;
+    this.recChunksL = [];
+    this.recChunksR = [];
+    if (!this.recProcessor) {
+      const proc = this.ctx.createScriptProcessor(4096, 2, 2);
+      const sink = this.ctx.createGain();
+      sink.gain.value = 0;
+      proc.onaudioprocess = (ev) => {
+        if (!this.recording) return;
+        const inL = ev.inputBuffer.getChannelData(0);
+        const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+        this.recChunksL.push(new Float32Array(inL));
+        this.recChunksR.push(new Float32Array(inR));
+      };
+      this.masterLimiterOut.connect(proc);
+      proc.connect(sink);
+      sink.connect(this.ctx.destination);
+      this.recProcessor = proc;
+      this.recSinkGain = sink;
+    }
+    this.recStartedAtMs = performance.now();
+    this.recording = true;
+    return true;
+  }
+
+  public stopRecording(): Blob | null {
+    if (!this.recording) return null;
+    this.recording = false;
+    if (this.recChunksL.length === 0) return null;
+    const blob = encodeStereoWav(this.recChunksL, this.recChunksR, this.getSampleRate());
+    this.recChunksL = [];
+    this.recChunksR = [];
+    return blob;
+  }
+
+  public readRtaSpectrum(): { bins: Float32Array; sampleRate: number } | null {
+    if (!this.masterRtaAnalyser || !this.ctx) return null;
+    this.masterRtaAnalyser.getFloatFrequencyData(this.rtaFreqBuffer);
+    return { bins: this.rtaFreqBuffer, sampleRate: this.ctx.sampleRate };
+  }
+
+  public getMasterLimiterGrDb(): number {
+    if (!this.masterLimiterNode || !this.masterLimiterEnabled) return 0;
+    return Math.min(0, this.masterLimiterNode.reduction ?? 0);
+  }
+
   private resolveLatencyHint(frames: number): AudioContextLatencyCategory {
     if (frames <= 256) return 'interactive';
     if (frames <= 512) return 'balanced';
@@ -293,13 +461,20 @@ export class WebAudioMixerEngine {
     frames: number,
     strips: StripState[],
     inputPairStereo: InputPairStereoState,
-    auxPairStereo: AuxPairStereoState
+    auxPairStereo: AuxPairStereoState,
+    liveOptions: LiveSyncOptions = DEFAULT_LIVE_OPTIONS
   ): Promise<void> {
     this.bufferFrames = frames;
     if (!this.ctx) return;
     const wasRunning = this.isRunning();
     const wasPlaying = this.playerPlaying;
     const savedOffset = this.getPlayerStatus().posSecs;
+
+    this.recording = false;
+    this.recProcessor?.disconnect();
+    this.recSinkGain?.disconnect();
+    this.recProcessor = null;
+    this.recSinkGain = null;
 
     this.teardownPlayerSource();
     this.stopAllMidiVoices();
@@ -313,11 +488,17 @@ export class WebAudioMixerEngine {
       }
     }
     this.chains.clear();
+    this.masterLimiterDry = null;
+    this.masterLimiterWet = null;
+    this.masterLimiterNode = null;
+    this.masterLimiterOut = null;
+    this.masterRtaAnalyser = null;
+
     await this.ctx.close();
     this.ctx = null;
 
     if (wasRunning) {
-      await this.start(strips, inputPairStereo, auxPairStereo);
+      await this.start(strips, inputPairStereo, auxPairStereo, liveOptions);
       if (this.playerBuffer) {
         this.playerOffsetSecs = savedOffset;
         if (wasPlaying) {
@@ -330,14 +511,15 @@ export class WebAudioMixerEngine {
   public async start(
     strips: StripState[],
     inputPairStereo: InputPairStereoState = [true, true, true, true, true, true, true, true],
-    auxPairStereo: AuxPairStereoState = [true, true, true, true]
+    auxPairStereo: AuxPairStereoState = [true, true, true, true],
+    liveOptions: LiveSyncOptions = DEFAULT_LIVE_OPTIONS
   ): Promise<void> {
     const ctx = this.ensureContext(strips);
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
     this.running = true;
-    this.syncAll(strips, inputPairStereo, auxPairStereo);
+    this.syncAll(strips, inputPairStereo, auxPairStereo, liveOptions);
   }
 
   public async stop(): Promise<void> {
@@ -484,6 +666,31 @@ export class WebAudioMixerEngine {
   private createStripChain(ctx: AudioContext): StripAudioChain {
     const inputSum = ctx.createGain();
     const trimGain = ctx.createGain();
+    const phaseGain = ctx.createGain();
+
+    const hpfFilter = ctx.createBiquadFilter();
+    hpfFilter.type = 'allpass';
+    hpfFilter.frequency.value = 80;
+    hpfFilter.Q.value = 0.707;
+
+    const gateAnalyser = ctx.createAnalyser();
+    gateAnalyser.fftSize = 256;
+    const gateGain = ctx.createGain();
+
+    const compInput = ctx.createGain();
+    const compDry = ctx.createGain();
+    const compWet = ctx.createGain();
+    compDry.gain.value = 1;
+    compWet.gain.value = 0;
+    const compNode = ctx.createDynamicsCompressor();
+    compNode.threshold.value = -18;
+    compNode.ratio.value = 3;
+    compNode.attack.value = 0.01;
+    compNode.release.value = 0.12;
+    compNode.knee.value = 6;
+    const compMakeup = ctx.createGain();
+    const compOutput = ctx.createGain();
+
     const insertsInput = ctx.createGain();
     const insertsOutput = ctx.createGain();
     insertsInput.connect(insertsOutput);
@@ -511,8 +718,12 @@ export class WebAudioMixerEngine {
     eqHigh.type = 'highshelf';
     eqHigh.frequency.value = 10000;
 
+    const panNode = ctx.createStereoPanner();
     const muteSoloGain = ctx.createGain();
     const faderGain = ctx.createGain();
+    const dcaGain = ctx.createGain();
+    const delayNode = ctx.createDelay(0.15);
+    delayNode.delayTime.value = 0;
     const outRouteGain = ctx.createGain();
 
     const splitter = ctx.createChannelSplitter(2);
@@ -521,31 +732,77 @@ export class WebAudioMixerEngine {
     const analyserR = ctx.createAnalyser();
     analyserR.fftSize = 512;
 
-    const auxSends: GainNode[] = Array.from({ length: NUM_AUX_BUSES }, () => ctx.createGain());
+    const auxPreSends: GainNode[] = Array.from({ length: NUM_AUX_BUSES }, () => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      return g;
+    });
+    const auxPostSends: GainNode[] = Array.from({ length: NUM_AUX_BUSES }, () => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      return g;
+    });
 
+    // Signal chain:
+    // inputSum -> trim -> phase -> HPF -> gate -> built-in comp -> inserts -> 5B EQ
+    //   -> pan -> mute/solo -> [PRE aux tap] -> fader -> dca -> [POST aux tap] -> delay -> outRoute
     inputSum.connect(trimGain);
-    trimGain.connect(insertsInput);
+    trimGain.connect(phaseGain);
+    phaseGain.connect(hpfFilter);
+    hpfFilter.connect(gateAnalyser);
+    hpfFilter.connect(gateGain);
+    gateGain.connect(compInput);
+
+    compInput.connect(compDry);
+    compInput.connect(compNode);
+    compNode.connect(compMakeup);
+    compMakeup.connect(compWet);
+    compDry.connect(compOutput);
+    compWet.connect(compOutput);
+
+    compOutput.connect(insertsInput);
     insertsOutput.connect(eqLow);
     eqLow.connect(eqLowMid);
     eqLowMid.connect(eqMid);
     eqMid.connect(eqHighMid);
     eqHighMid.connect(eqHigh);
-    eqHigh.connect(muteSoloGain);
-    muteSoloGain.connect(faderGain);
-    faderGain.connect(outRouteGain);
+    eqHigh.connect(panNode);
+    panNode.connect(muteSoloGain);
 
-    // Post-fader metering & Aux sends
-    faderGain.connect(splitter);
+    // Pre-fader aux send tap (respects mute/solo & EQ/dynamics, ignores fader & DCA)
+    for (const auxPre of auxPreSends) {
+      muteSoloGain.connect(auxPre);
+    }
+
+    muteSoloGain.connect(faderGain);
+    faderGain.connect(dcaGain);
+
+    // Post-fader aux send tap
+    for (const auxPost of auxPostSends) {
+      dcaGain.connect(auxPost);
+    }
+
+    dcaGain.connect(delayNode);
+    delayNode.connect(outRouteGain);
+
+    // Post-fader & post-DCA metering
+    dcaGain.connect(splitter);
     splitter.connect(analyserL, 0);
     splitter.connect(analyserR, 1);
-
-    for (const aux of auxSends) {
-      faderGain.connect(aux);
-    }
 
     return {
       inputSum,
       trimGain,
+      phaseGain,
+      hpfFilter,
+      gateAnalyser,
+      gateGain,
+      compInput,
+      compDry,
+      compWet,
+      compNode,
+      compMakeup,
+      compOutput,
       insertsInput,
       insertsOutput,
       eqLow,
@@ -553,17 +810,26 @@ export class WebAudioMixerEngine {
       eqMid,
       eqHighMid,
       eqHigh,
+      panNode,
       muteSoloGain,
       faderGain,
+      dcaGain,
+      delayNode,
       outRouteGain,
       analyserL,
       analyserR,
       splitter,
-      auxSends,
+      auxPreSends,
+      auxPostSends,
       activeInserts: [],
       sourceStopper: null,
       currentSource: 'none',
       clipHoldUntil: 0,
+      gateEnabled: false,
+      gateThresholdDb: -45,
+      gateReleaseMs: 120,
+      gateIsClosed: false,
+      compEnabled: false,
     };
   }
 
@@ -581,7 +847,38 @@ export class WebAudioMixerEngine {
 
     const masterChain = masterStrip ? this.chains.get(masterStrip.id) : undefined;
     if (masterChain) {
-      masterChain.outRouteGain.connect(ctx.destination);
+      const dry = ctx.createGain();
+      const wet = ctx.createGain();
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -0.5;
+      lim.knee.value = 0;
+      lim.ratio.value = 20;
+      lim.attack.value = 0.001;
+      lim.release.value = 0.08;
+      const out = ctx.createGain();
+
+      const rta = ctx.createAnalyser();
+      rta.fftSize = 2048;
+      rta.smoothingTimeConstant = 0.78;
+      rta.minDecibels = -95;
+      rta.maxDecibels = 0;
+
+      masterChain.outRouteGain.connect(dry);
+      masterChain.outRouteGain.connect(lim);
+      lim.connect(wet);
+      dry.connect(out);
+      wet.connect(out);
+      out.connect(rta);
+      out.connect(ctx.destination);
+
+      dry.gain.value = 0;
+      wet.gain.value = 1;
+
+      this.masterLimiterDry = dry;
+      this.masterLimiterWet = wet;
+      this.masterLimiterNode = lim;
+      this.masterLimiterOut = out;
+      this.masterRtaAnalyser = rta;
     }
 
     // Player Gain -> Master or selected Input strip
@@ -597,7 +894,7 @@ export class WebAudioMixerEngine {
       }
     });
 
-    // Connect 8 Input strips -> Master & 8 Aux buses
+    // Connect 16 Input strips -> Master & 8 Aux buses (pre + post taps)
     inputStrips.forEach((inStrip) => {
       const inChain = this.chains.get(inStrip.id);
       if (!inChain) return;
@@ -607,7 +904,8 @@ export class WebAudioMixerEngine {
       auxStrips.forEach((auxStrip, auxIdx) => {
         const auxChain = this.chains.get(auxStrip.id);
         if (auxChain && auxIdx < NUM_AUX_BUSES) {
-          inChain.auxSends[auxIdx].connect(auxChain.inputSum);
+          inChain.auxPreSends[auxIdx].connect(auxChain.inputSum);
+          inChain.auxPostSends[auxIdx].connect(auxChain.inputSum);
         }
       });
     });
@@ -616,10 +914,26 @@ export class WebAudioMixerEngine {
   public syncAll(
     strips: StripState[],
     inputPairStereo: InputPairStereoState,
-    auxPairStereo: AuxPairStereoState
+    auxPairStereo: AuxPairStereoState,
+    liveOptions: LiveSyncOptions = DEFAULT_LIVE_OPTIONS
   ) {
     if (!this.ctx) return;
     const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const { auxPreFader, muteGroupsActive, dcaLevelsDb, dcaMutes, masterLimiter } = liveOptions;
+
+    // Master safety brickwall limiter
+    this.masterLimiterEnabled = masterLimiter.enabled;
+    if (this.masterLimiterDry && this.masterLimiterWet && this.masterLimiterNode) {
+      this.masterLimiterDry.gain.setTargetAtTime(masterLimiter.enabled ? 0 : 1, now, 0.015);
+      this.masterLimiterWet.gain.setTargetAtTime(masterLimiter.enabled ? 1 : 0, now, 0.015);
+      this.masterLimiterNode.threshold.setTargetAtTime(
+        Math.max(-12, Math.min(0, masterLimiter.ceilingDb)),
+        now,
+        0.015
+      );
+    }
 
     let inSoloCursor = 0;
     const anyInputSolo = strips.some((s) => {
@@ -656,27 +970,105 @@ export class WebAudioMixerEngine {
         inputCursor++;
       }
 
-      // Gain (Input strips only; Aux and Master stay at unity 0 dB)
+      // Gain (Input strips only)
       const trimLinear = strip.kind === 'input' ? dbToGain(strip.gainDb) : 1;
-      chain.trimGain.gain.setTargetAtTime(trimLinear, ctx.currentTime, 0.015);
+      chain.trimGain.gain.setTargetAtTime(trimLinear, now, 0.015);
 
-      // 5-Band EQ (with center Mid band)
-      const eqBypass = strip.eq.bypassed;
-      chain.eqLow.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.lowGainDb, ctx.currentTime, 0.02);
-      chain.eqLowMid.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.lowMidGainDb, ctx.currentTime, 0.02);
-      chain.eqMid.gain.setTargetAtTime(eqBypass ? 0 : (strip.eq.midGainDb ?? 0), ctx.currentTime, 0.02);
-      chain.eqHighMid.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.highMidGainDb, ctx.currentTime, 0.02);
-      chain.eqHigh.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.highGainDb, ctx.currentTime, 0.02);
+      // Phase invert (Ø) on Input strips
+      const phaseSign = strip.kind === 'input' && strip.phaseInvert ? -1 : 1;
+      chain.phaseGain.gain.setTargetAtTime(phaseSign, now, 0.005);
 
-      // Mute / Solo (Master has no Solo!)
-      let isAudible = !strip.mute && !isSecondaryInputInStereo;
-      if (strip.kind !== 'master' && anySolo) {
-        isAudible = strip.solo && !strip.mute && !isSecondaryInputInStereo;
+      // Built-in HPF
+      const dyn = strip.dynamics;
+      if (dyn.hpfEnabled) {
+        if (chain.hpfFilter.type !== 'highpass') chain.hpfFilter.type = 'highpass';
+        chain.hpfFilter.frequency.setTargetAtTime(
+          Math.max(20, Math.min(400, dyn.hpfFreqHz)),
+          now,
+          0.015
+        );
+      } else if (chain.hpfFilter.type !== 'allpass') {
+        chain.hpfFilter.type = 'allpass';
       }
-      chain.muteSoloGain.gain.setTargetAtTime(isAudible ? 1 : 0, ctx.currentTime, 0.01);
+
+      // Built-in Noise Gate params (envelope applied in readMeters loop)
+      chain.gateEnabled = dyn.gateEnabled;
+      chain.gateThresholdDb = dyn.gateThresholdDb;
+      chain.gateReleaseMs = dyn.gateReleaseMs;
+      if (!dyn.gateEnabled) {
+        chain.gateIsClosed = false;
+        chain.gateGain.gain.setTargetAtTime(1, now, 0.01);
+      }
+
+      // Built-in Compressor
+      chain.compEnabled = dyn.compEnabled;
+      chain.compDry.gain.setTargetAtTime(dyn.compEnabled ? 0 : 1, now, 0.012);
+      chain.compWet.gain.setTargetAtTime(dyn.compEnabled ? 1 : 0, now, 0.012);
+      chain.compNode.threshold.setTargetAtTime(
+        Math.max(-48, Math.min(0, dyn.compThresholdDb)),
+        now,
+        0.015
+      );
+      chain.compNode.ratio.setTargetAtTime(Math.max(1, Math.min(12, dyn.compRatio)), now, 0.015);
+      chain.compNode.attack.setTargetAtTime(
+        Math.max(0.001, Math.min(0.1, dyn.compAttackMs / 1000)),
+        now,
+        0.015
+      );
+      chain.compNode.release.setTargetAtTime(
+        Math.max(0.02, Math.min(0.6, dyn.compReleaseMs / 1000)),
+        now,
+        0.015
+      );
+      chain.compMakeup.gain.setTargetAtTime(
+        dyn.compEnabled ? dbToGain(dyn.compMakeupDb) : 1,
+        now,
+        0.015
+      );
+
+      // 5-Band EQ
+      const eqBypass = strip.eq.bypassed;
+      chain.eqLow.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.lowGainDb, now, 0.02);
+      chain.eqLowMid.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.lowMidGainDb, now, 0.02);
+      chain.eqMid.gain.setTargetAtTime(eqBypass ? 0 : (strip.eq.midGainDb ?? 0), now, 0.02);
+      chain.eqHighMid.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.highMidGainDb, now, 0.02);
+      chain.eqHigh.gain.setTargetAtTime(eqBypass ? 0 : strip.eq.highGainDb, now, 0.02);
+
+      // Stereo Pan (L/R)
+      chain.panNode.pan.setTargetAtTime(
+        strip.kind === 'master' ? 0 : Math.max(-1, Math.min(1, strip.pan)),
+        now,
+        0.012
+      );
+
+      // Mute / Mute Group / Solo (Master has no Solo)
+      const mutedByGroup =
+        strip.kind !== 'master' &&
+        strip.muteGroups.some((assigned, gIdx) => assigned && muteGroupsActive[gIdx]);
+      const effectiveMute = strip.mute || mutedByGroup;
+      let isAudible = !effectiveMute && !isSecondaryInputInStereo;
+      if (strip.kind !== 'master' && anySolo) {
+        isAudible = strip.solo && !effectiveMute && !isSecondaryInputInStereo;
+      }
+      chain.muteSoloGain.gain.setTargetAtTime(isAudible ? 1 : 0, now, 0.01);
 
       // Volume Fader
-      chain.faderGain.gain.setTargetAtTime(dbToGain(strip.volumeDb), ctx.currentTime, 0.015);
+      chain.faderGain.gain.setTargetAtTime(dbToGain(strip.volumeDb), now, 0.015);
+
+      // DCA / VCA scaling (non-Master)
+      let dcaLinear = 1;
+      if (strip.kind !== 'master' && strip.dcaGroup !== null && strip.dcaGroup >= 0 && strip.dcaGroup < 4) {
+        const g = strip.dcaGroup;
+        dcaLinear = dcaMutes[g] ? 0 : dbToGain(dcaLevelsDb[g] ?? 0);
+      }
+      chain.dcaGain.gain.setTargetAtTime(dcaLinear, now, 0.015);
+
+      // Output Alignment Delay (Aux & Master only, 0..100 ms)
+      const delaySecs =
+        strip.kind === 'input'
+          ? 0
+          : Math.max(0, Math.min(0.1, (strip.outputDelayMs ?? 0) / 1000));
+      chain.delayNode.delayTime.setTargetAtTime(delaySecs, now, 0.02);
 
       // Output route gating & Mono/Stereo channel mode
       if (strip.kind === 'aux') {
@@ -686,27 +1078,28 @@ export class WebAudioMixerEngine {
         chain.inputSum.channelCount = isStereoPair ? 2 : 1;
         chain.inputSum.channelCountMode = isStereoPair ? 'max' : 'explicit';
         const routeActive = !isSecondaryInStereo && strip.outputRoute.kind !== 'none';
-        chain.outRouteGain.gain.setTargetAtTime(routeActive ? 1 : 0, ctx.currentTime, 0.015);
+        chain.outRouteGain.gain.setTargetAtTime(routeActive ? 1 : 0, now, 0.015);
         auxCursor++;
       } else if (strip.kind === 'master') {
         const routeActive = strip.outputRoute.kind !== 'none';
-        chain.outRouteGain.gain.setTargetAtTime(routeActive ? 1 : 0, ctx.currentTime, 0.015);
+        chain.outRouteGain.gain.setTargetAtTime(routeActive ? 1 : 0, now, 0.015);
       } else {
         const routeActive = !isSecondaryInputInStereo && strip.outputRoute.kind !== 'none';
-        chain.outRouteGain.gain.setTargetAtTime(routeActive ? 1 : 0, ctx.currentTime, 0.015);
+        chain.outRouteGain.gain.setTargetAtTime(routeActive ? 1 : 0, now, 0.015);
       }
 
-      // 8 Aux Sends (respecting stereo link vs split mono)
+      // 8 Aux Sends with Pre/Post Fader routing
       for (let p = 0; p < 4; p++) {
         const sendL = isSecondaryInputInStereo ? 0 : (strip.auxSends[p * 2] ?? 0) / 100;
         const sendR = isSecondaryInputInStereo ? 0 : (strip.auxSends[p * 2 + 1] ?? 0) / 100;
-        if (auxPairStereo[p]) {
-          chain.auxSends[p * 2].gain.setTargetAtTime(sendL, ctx.currentTime, 0.015);
-          chain.auxSends[p * 2 + 1].gain.setTargetAtTime(0, ctx.currentTime, 0.015);
-        } else {
-          chain.auxSends[p * 2].gain.setTargetAtTime(sendL, ctx.currentTime, 0.015);
-          chain.auxSends[p * 2 + 1].gain.setTargetAtTime(sendR, ctx.currentTime, 0.015);
-        }
+        const isPreL = Boolean(auxPreFader[p * 2]);
+        const isPreR = Boolean(auxPreFader[p * 2 + 1]);
+
+        const effectiveR = auxPairStereo[p] ? 0 : sendR;
+        chain.auxPreSends[p * 2].gain.setTargetAtTime(isPreL ? sendL : 0, now, 0.012);
+        chain.auxPostSends[p * 2].gain.setTargetAtTime(isPreL ? 0 : sendL, now, 0.012);
+        chain.auxPreSends[p * 2 + 1].gain.setTargetAtTime(isPreR ? effectiveR : 0, now, 0.012);
+        chain.auxPostSends[p * 2 + 1].gain.setTargetAtTime(isPreR ? 0 : effectiveR, now, 0.012);
       }
 
       // Sync Inserts if plugin list changed
@@ -936,8 +1329,25 @@ export class WebAudioMixerEngine {
   public readMeters(): Record<string, MeterLevel> {
     const result: Record<string, MeterLevel> = {};
     const now = performance.now();
+    const ctxNow = this.ctx?.currentTime ?? 0;
 
     for (const [id, chain] of this.chains.entries()) {
+      // Smooth Noise Gate detector (runs before gateGain)
+      if (chain.gateEnabled && this.ctx) {
+        const buf = this.timeDomainBuffer.subarray(0, chain.gateAnalyser.fftSize);
+        chain.gateAnalyser.getFloatTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = Math.abs(buf[i]);
+          if (v > peak) peak = v;
+        }
+        const levelDb = peak > 0.0001 ? 20 * Math.log10(peak) : -90;
+        const shouldOpen = levelDb >= chain.gateThresholdDb;
+        chain.gateIsClosed = !shouldOpen;
+        const tc = shouldOpen ? 0.004 : Math.max(0.015, chain.gateReleaseMs / 3000);
+        chain.gateGain.gain.setTargetAtTime(shouldOpen ? 1 : 0.002, ctxNow, tc);
+      }
+
       const readAnalyser = (analyser: AnalyserNode): { peakDb: number; rmsDb: number } => {
         analyser.getFloatTimeDomainData(this.timeDomainBuffer);
         let peak = 0;
@@ -959,12 +1369,16 @@ export class WebAudioMixerEngine {
         chain.clipHoldUntil = now + 1500;
       }
 
+      const compGrDb = chain.compEnabled ? Math.min(0, chain.compNode.reduction ?? 0) : 0;
+
       result[id] = {
         peakDbL: l.peakDb,
         peakDbR: r.peakDb,
         rmsDbL: l.rmsDb,
         rmsDbR: r.rmsDb,
         clip: now < chain.clipHoldUntil,
+        gateClosed: chain.gateEnabled && chain.gateIsClosed,
+        compGrDb,
       };
     }
     return result;

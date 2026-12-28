@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AuxPairStereoState,
+  AuxPreFaderTuple,
   AuxSendsTuple,
   InputPairStereoState,
   MAX_AUX_PAIRS,
@@ -14,9 +15,11 @@ interface RoutingMatrixViewProps {
   strips: StripState[];
   inputPairStereo: InputPairStereoState;
   auxPairStereo: AuxPairStereoState;
+  auxPreFader: AuxPreFaderTuple;
   onUpdateStrip: (stripId: string, updater: (prev: StripState) => StripState) => void;
   onToggleInputPair: (pairIndex: number) => void;
   onToggleAuxPair: (pairIndex: number) => void;
+  onToggleAuxPreFader: (auxIdx: number) => void;
 }
 
 interface AuxMatrixColumn {
@@ -32,9 +35,11 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
   strips,
   inputPairStereo,
   auxPairStereo,
+  auxPreFader,
   onUpdateStrip,
   onToggleInputPair,
   onToggleAuxPair,
+  onToggleAuxPreFader,
 }) => {
   const allInputStrips = strips.filter((s) => s.kind === 'input');
   const auxStrips = strips.filter((s) => s.kind === 'aux');
@@ -186,27 +191,45 @@ export const RoutingMatrixView: React.FC<RoutingMatrixViewProps> = ({
                 <th className="py-2.5 px-3 font-medium">Direct Output</th>
                 <th className="py-2.5 px-3 font-medium">Inserts</th>
                 <th className="py-2.5 px-3 font-medium text-right">Gain</th>
-                {activeAuxColumns.map((col) => (
-                  <th key={`col-${col.auxIdx}`} className="py-2.5 px-3 font-medium">
-                    <div className="flex flex-col gap-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-slate-200">{col.stripName}</span>
-                        <span
-                          className={`text-[9px] font-mono px-1 rounded border ${
-                            col.isStereo
-                              ? 'border-sky-500/40 text-sky-300 bg-sky-500/10'
-                              : 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
-                          }`}
-                        >
-                          {col.isStereo ? 'ST' : 'MONO'}
+                {activeAuxColumns.map((col) => {
+                  const isPre = Boolean(auxPreFader[col.auxIdx]);
+                  const auxStrip = auxStrips[col.auxIdx];
+                  return (
+                    <th key={`col-${col.auxIdx}`} className="py-2.5 px-3 font-medium">
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-200">{col.stripName}</span>
+                          <span
+                            className={`text-[9px] font-mono px-1 rounded border ${
+                              col.isStereo
+                                ? 'border-sky-500/40 text-sky-300 bg-sky-500/10'
+                                : 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
+                            }`}
+                          >
+                            {col.isStereo ? 'ST' : 'MONO'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onToggleAuxPreFader(col.auxIdx)}
+                            className={`text-[9px] font-mono px-1 rounded border cursor-pointer ${
+                              isPre
+                                ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
+                                : 'border-sky-500/40 text-sky-300 bg-sky-500/10'
+                            }`}
+                          >
+                            {isPre ? 'PRE' : 'POST'}
+                          </button>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {col.outputLabel}
+                          {auxStrip && auxStrip.outputDelayMs > 0
+                            ? ` · ${auxStrip.outputDelayMs.toFixed(1)}ms`
+                            : ''}
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-500">
-                        {col.outputLabel}
-                      </span>
-                    </div>
-                  </th>
-                ))}
+                    </th>
+                  );
+                })}
                 <th className="py-2.5 px-4 font-medium text-right">Volume</th>
               </tr>
             </thead>
