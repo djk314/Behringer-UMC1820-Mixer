@@ -151,12 +151,18 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
   return (
     <section
       aria-label={`Strip ${strip.name}`}
-      className={`flex flex-col w-[138px] shrink-0 border rounded-md p-2.5 gap-2 transition-opacity ${stripBg} ${
+      className={`analog-strip flex flex-col w-[138px] shrink-0 border rounded-md p-2.5 gap-2 transition-opacity ${stripBg} ${
         isDimmedBySolo ? 'opacity-65' : 'opacity-100'
       }`}
     >
+      {/* Subtle chassis corner screws (only rendered in Analog Studio mode) */}
+      <span className="analog-screw top-1 left-1" aria-hidden="true" />
+      <span className="analog-screw top-1 right-1" aria-hidden="true" />
+      <span className="analog-screw bottom-1 left-1" aria-hidden="true" />
+      <span className="analog-screw bottom-1 right-1" aria-hidden="true" />
+
       {/* Strip Header */}
-      <div className="flex flex-col gap-0.5 border-b border-[var(--border-main)] pb-2">
+      <div className="analog-strip-header flex flex-col gap-0.5 border-b border-[var(--border-main)] pb-2">
         <div className="flex items-center justify-between gap-1">
           {isInput && onMoveStrip && (
             <button
@@ -805,9 +811,9 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
             disabled={locked}
             aria-pressed={strip.solo}
             onClick={() => safeUpdate((s) => ({ ...s, solo: !s.solo }))}
-            className={`flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+            className={`analog-keycap flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-all cursor-pointer whitespace-nowrap disabled:opacity-50 ${
               strip.solo
-                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                ? 'analog-keycap-solo-on bg-amber-400 text-slate-950 border-amber-300'
                 : 'bg-[var(--bg-control-alt)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-amber-500/50'
             }`}
           >
@@ -819,11 +825,11 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
           disabled={locked}
           aria-pressed={strip.mute || mutedByGroup}
           onClick={() => safeUpdate((s) => ({ ...s, mute: !s.mute }))}
-          className={`flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+          className={`analog-keycap flex-1 py-1.5 rounded text-[11px] font-bold tracking-wide border transition-all cursor-pointer whitespace-nowrap disabled:opacity-50 ${
             strip.mute
-              ? 'bg-red-500 text-white border-red-400'
+              ? 'analog-keycap-mute-on bg-red-500 text-white border-red-400'
               : mutedByGroup
-                ? 'bg-red-900/80 text-red-200 border-red-500/70'
+                ? 'analog-keycap-mute-on bg-red-900/80 text-red-200 border-red-500/70'
                 : 'bg-[var(--bg-control-alt)] text-[var(--text-main)] border-[var(--border-strong)] hover:border-red-500/50'
           }`}
         >
@@ -843,7 +849,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       </div>
 
       {/* Fader Value Readout */}
-      <div className="text-center font-mono tabular-nums text-[11px] text-[var(--text-main)] bg-[var(--bg-control)] border border-[var(--border-main)] rounded py-0.5">
+      <div className="analog-readout text-center font-mono tabular-nums text-[11px] text-[var(--text-main)] bg-[var(--bg-control)] border border-[var(--border-main)] rounded py-0.5">
         {strip.volumeDb <= -59.5
           ? '-∞ dB'
           : `${strip.volumeDb > 0 ? '+' : ''}${strip.volumeDb.toFixed(1)} dB`}

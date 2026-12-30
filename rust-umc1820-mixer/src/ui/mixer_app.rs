@@ -18,7 +18,9 @@ use crate::remote::{
 };
 use crate::ui::file_dialog::{pick_open_file, pick_save_file};
 use crate::ui::native_editor::NativeEditorManager;
-use crate::ui::widgets::{push_button, rotary_knob, vertical_fader, vu_meter};
+use crate::ui::widgets::{
+    push_button, rotary_knob, set_ui_style, vertical_fader, vu_meter, UiStyle,
+};
 use eframe::egui;
 use egui::Color32;
 use ringbuf::traits::{Consumer, Producer};
@@ -269,6 +271,7 @@ pub struct UmcMixerApp {
     input_bank: InputBankFilter,
     theme: UiTheme,
     applied_theme: Option<UiTheme>,
+    ui_style: UiStyle,
     show_player_bar: bool,
     status_error: Option<String>,
     status_info: Option<String>,
@@ -366,6 +369,7 @@ impl UmcMixerApp {
             input_bank: InputBankFilter::All,
             theme: UiTheme::NuitConsole,
             applied_theme: None,
+            ui_style: UiStyle::AnalogStudio,
             show_player_bar: false,
             status_error,
             status_info: None,
@@ -1653,6 +1657,7 @@ impl eframe::App for UmcMixerApp {
             self.theme.apply_to_ctx(ctx);
             self.applied_theme = Some(self.theme);
         }
+        set_ui_style(ctx, self.ui_style);
         let active_sr = self.engine.as_ref().map(|e| e.sample_rate).unwrap_or(48000);
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
@@ -1840,6 +1845,11 @@ impl eframe::App for UmcMixerApp {
                     ui.menu_button(format!("Theme: {}", self.theme.label()), |ui| {
                         for theme_opt in UiTheme::ALL {
                             ui.selectable_value(&mut self.theme, theme_opt, theme_opt.label());
+                        }
+                    });
+                    ui.menu_button(format!("Style: {}", self.ui_style.label()), |ui| {
+                        for style_opt in UiStyle::ALL {
+                            ui.selectable_value(&mut self.ui_style, style_opt, style_opt.label());
                         }
                     });
                     ui.separator();
@@ -2409,11 +2419,29 @@ impl UmcMixerApp {
             .enumerate()
             .any(|(g, &member)| member && self.mute_groups_active[g]);
 
-        egui::Frame::none()
-            .fill(bg)
-            .stroke(egui::Stroke::new(1.0_f32, border_col))
+        let analog_style = self.ui_style == UiStyle::AnalogStudio;
+        let strip_bg_idx = ui.painter().add(egui::Shape::Noop);
+        let strip_stroke_col = if analog_style {
+            match kind {
+                StripKind::Master => Color32::from_rgb(138, 98, 42),
+                StripKind::Aux => Color32::from_rgb(46, 92, 128),
+                StripKind::Input => {
+                    if is_light {
+                        border_col
+                    } else {
+                        Color32::from_rgb(54, 60, 72)
+                    }
+                }
+            }
+        } else {
+            border_col
+        };
+
+        let strip_resp = egui::Frame::none()
+            .fill(if analog_style { Color32::TRANSPARENT } else { bg })
+            .stroke(egui::Stroke::new(1.0_f32, strip_stroke_col))
             .inner_margin((6.0 * scale).clamp(4.0, 8.0))
-            .rounding(4.0)
+            .rounding(if analog_style { 3.0 } else { 4.0 })
             .show(ui, |ui| {
                 ui.set_width(strip_w);
                 ui.spacing_mut().item_spacing.y = (3.0 * scale).clamp(2.0, 5.0);
@@ -3080,6 +3108,100 @@ impl UmcMixerApp {
                     );
                 });
             });
+        if analog_style {
+            let rect = strip_resp.response.rect;
+            let mut shapes: Vec<egui::Shape> = Vec::new();
+            // Base analog metal fill + soft vertical tonal bands
+            shapes.push(egui::Shape::rect_filled(rect, 3.0, bg));
+            let top_tint = egui::Rect::from_min_max(
+                rect.min,
+                egui::Pos2::new(rect.right(), rect.top() + rect.height() * 0.36),
+            );
+            shapes.push(egui::Shape::rect_filled(
+                top_tint,
+                3.0,
+                Color32::from_rgba_unmultiplied(
+                    255,
+                    255,
+                    255,
+                    if is_light { 24 } else { 10 },
+                ),
+            ));
+            let bot_tint = egui::Rect::from_min_max(
+                egui::Pos2::new(rect.left(), rect.bottom() - rect.height() * 0.28),
+                rect.max,
+            );
+            shapes.push(egui::Shape::rect_filled(
+                bot_tint,
+                3.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, if is_light { 16 } else { 38 }),
+            ));
+            // Subtle brushed horizontal grain lines
+            let grain_alpha = if is_light { 7 } else { 5 };
+            let grain_col = Color32::from_rgba_unmultiplied(255, 255, 255, grain_alpha);
+            let mut gy = rect.top() + 5.0;
+            while gy < rect.bottom() - 4.0 {
+                shapes.push(egui::Shape::line_segment(
+                    [
+                        egui::Pos2::new(rect.left() + 1.5, gy),
+                        egui::Pos2::new(rect.right() - 1.5, gy),
+                    ],
+                    egui::Stroke::new(0.5_f32, grain_col),
+                ));
+                gy += 4.0;
+            }
+            // Top metallic specular edge bevel & bottom recess shadow
+            shapes.push(egui::Shape::line_segment(
+                [
+                    egui::Pos2::new(rect.left() + 2.0, rect.top() + 1.0),
+                    egui::Pos2::new(rect.right() - 2.0, rect.top() + 1.0),
+                ],
+                egui::Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, if is_light { 90 } else { 26 }),
+                ),
+            ));
+            shapes.push(egui::Shape::line_segment(
+                [
+                    egui::Pos2::new(rect.left() + 2.0, rect.bottom() - 1.0),
+                    egui::Pos2::new(rect.right() - 2.0, rect.bottom() - 1.0),
+                ],
+                egui::Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_unmultiplied(0, 0, 0, if is_light { 45 } else { 120 }),
+                ),
+            ));
+            // Four subtle corner console screws
+            let inset = 4.5_f32;
+            let screw_pts = [
+                egui::Pos2::new(rect.left() + inset, rect.top() + inset),
+                egui::Pos2::new(rect.right() - inset, rect.top() + inset),
+                egui::Pos2::new(rect.left() + inset, rect.bottom() - inset),
+                egui::Pos2::new(rect.right() - inset, rect.bottom() - inset),
+            ];
+            let screw_fill = if is_light {
+                Color32::from_rgb(138, 148, 164)
+            } else {
+                Color32::from_rgb(64, 70, 82)
+            };
+            let screw_slot = Color32::from_rgba_unmultiplied(0, 0, 0, 140);
+            for pt in screw_pts {
+                shapes.push(egui::Shape::circle_filled(pt, 2.0, screw_fill));
+                shapes.push(egui::Shape::circle_stroke(
+                    pt,
+                    2.0,
+                    egui::Stroke::new(0.6_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 110)),
+                ));
+                shapes.push(egui::Shape::line_segment(
+                    [
+                        egui::Pos2::new(pt.x - 1.2, pt.y),
+                        egui::Pos2::new(pt.x + 1.2, pt.y),
+                    ],
+                    egui::Stroke::new(0.6_f32, screw_slot),
+                ));
+            }
+            ui.painter().set(strip_bg_idx, egui::Shape::Vec(shapes));
+        }
         if pending_move != 0 {
             self.move_input_strip(idx, pending_move);
         }

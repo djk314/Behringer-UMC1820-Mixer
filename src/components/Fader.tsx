@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useUiStyle } from '../context/UiStyleContext';
 
 interface FaderProps {
   valueDb: number;
@@ -16,6 +17,7 @@ export const Fader: React.FC<FaderProps> = ({
   height = 148,
   label = 'Volume',
 }) => {
+  const isAnalog = useUiStyle() === 'analog';
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -57,7 +59,7 @@ export const Fader: React.FC<FaderProps> = ({
   const capBottomPct = norm * 100;
 
   // Tick marks in dB
-  const ticks = [12, 0, -12, -24, -48];
+  const ticks = isAnalog ? [12, 6, 0, -6, -12, -24, -36, -48] : [12, 0, -12, -24, -48];
 
   return (
     <div
@@ -82,40 +84,67 @@ export const Fader: React.FC<FaderProps> = ({
           onChange(Math.max(MIN_DB, Math.round((valueDb - 1.5) * 10) / 10));
         }
       }}
-      className="relative w-10 select-none cursor-ns-resize flex items-center justify-center focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 rounded"
+      className="relative w-11 select-none cursor-ns-resize flex items-center justify-center focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 rounded"
       style={{ height }}
     >
       {/* Scale ticks */}
       {ticks.map((t) => {
         const tNorm = (t - MIN_DB) / (MAX_DB - MIN_DB);
+        const isUnity = t === 0;
+        const isMajor = t === 12 || t === 0 || t === -12 || t === -24 || t === -48;
         return (
           <div
             key={t}
             className="absolute left-0 right-0 flex items-center justify-between px-0.5 pointer-events-none"
             style={{ bottom: `calc(${tNorm * 100}% * 0.84 + 8%)` }}
           >
-            <span className={`h-px w-1.5 ${t === 0 ? 'bg-amber-400/70' : 'bg-slate-600'}`} />
-            <span className={`h-px w-1.5 ${t === 0 ? 'bg-amber-400/70' : 'bg-slate-600'}`} />
+            <span
+              className={`${isUnity ? 'h-[2px] w-2.5 bg-amber-400 shadow-[0_0_4px_rgba(245,158,11,0.6)]' : isMajor ? 'h-px w-2 bg-slate-500' : 'h-px w-1.5 bg-slate-600/80'}`}
+            />
+            <span
+              className={`${isUnity ? 'h-[2px] w-2.5 bg-amber-400 shadow-[0_0_4px_rgba(245,158,11,0.6)]' : isMajor ? 'h-px w-2 bg-slate-500' : 'h-px w-1.5 bg-slate-600/80'}`}
+            />
           </div>
         );
       })}
 
       {/* Center slot */}
-      <div className="w-1 h-[calc(100%-20px)] bg-[var(--fader-slot)] border border-[var(--border-main)] rounded-full" />
+      <div
+        className={`rounded-full border ${
+          isAnalog
+            ? 'analog-fader-slot w-1.5 h-[calc(100%-18px)]'
+            : 'w-1 h-[calc(100%-20px)] bg-[var(--fader-slot)] border-[var(--border-main)]'
+        }`}
+      />
 
       {/* Fader cap */}
-      <div
-        className={`absolute left-1 right-1 h-5 rounded-[3px] border flex items-center justify-center shadow-sm transition-colors ${
-          dragging
-            ? 'bg-slate-100 border-sky-400'
-            : 'bg-slate-300 border-slate-400 hover:bg-white'
-        }`}
-        style={{
-          bottom: `calc(${capBottomPct}% * 0.84 + 12px - 10px)`,
-        }}
-      >
-        <div className="w-full h-[1.5px] bg-slate-800 mx-1" />
-      </div>
+      {isAnalog ? (
+        <div
+          className={`analog-fader-cap absolute left-0.5 right-0.5 h-6 rounded-[3px] border flex flex-col items-center justify-between py-1 px-1 transition-shadow ${
+            dragging ? 'analog-fader-cap-active' : ''
+          }`}
+          style={{
+            bottom: `calc(${capBottomPct}% * 0.84 + 12px - 12px)`,
+          }}
+        >
+          <div className="w-full h-px bg-slate-700/35" />
+          <div className="w-full h-[2px] bg-slate-900 shadow-[0_1px_0_rgba(255,255,255,0.45)]" />
+          <div className="w-full h-px bg-slate-700/35" />
+        </div>
+      ) : (
+        <div
+          className={`absolute left-1 right-1 h-5 rounded-[3px] border flex items-center justify-center shadow-sm transition-colors ${
+            dragging
+              ? 'bg-slate-100 border-sky-400'
+              : 'bg-slate-300 border-slate-400 hover:bg-white'
+          }`}
+          style={{
+            bottom: `calc(${capBottomPct}% * 0.84 + 12px - 10px)`,
+          }}
+        >
+          <div className="w-full h-[1.5px] bg-slate-800 mx-1" />
+        </div>
+      )}
     </div>
   );
 };

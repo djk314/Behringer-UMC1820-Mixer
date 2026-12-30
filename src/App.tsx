@@ -24,6 +24,12 @@ import { RtaAnalyzerPanel } from './components/RtaAnalyzerPanel';
 import { RustCodeExplorer } from './components/RustCodeExplorer';
 import { StripDynamicsModal } from './components/StripDynamicsModal';
 import {
+  UI_STYLE_STORAGE_KEY,
+  UiStyle,
+  UiStyleContext,
+  loadInitialUiStyle,
+} from './context/UiStyleContext';
+import {
   AudioBufferLatencyPreset,
   AuxPairStereoState,
   AuxPreFaderTuple,
@@ -576,6 +582,7 @@ export default function App() {
   const [stripView, setStripView] = useState<StripViewFilter>('all');
   const [inputBank, setInputBank] = useState<InputBankFilter>('all');
   const [theme, setTheme] = useState<UiThemeId>('nuit_console');
+  const [uiStyle, setUiStyle] = useState<UiStyle>(loadInitialUiStyle);
   const [inputOrder, setInputOrder] = useState<number[]>(() => [...DEFAULT_INPUT_ORDER]);
 
   // Set Save / Load feedback
@@ -921,6 +928,16 @@ export default function App() {
     const themeMeta = UI_THEMES.find((t) => t.id === theme);
     root.classList.toggle('dark', !themeMeta?.isLight);
   }, [theme]);
+
+  // Sync reversible Analog Studio / Classic Flat UI style
+  useEffect(() => {
+    document.documentElement.dataset.uiStyle = uiStyle;
+    try {
+      window.localStorage.setItem(UI_STYLE_STORAGE_KEY, uiStyle);
+    } catch {
+      // ignore storage errors
+    }
+  }, [uiStyle]);
 
   // Close open top menu on outside click or Escape key
   useEffect(() => {
@@ -1846,6 +1863,7 @@ export default function App() {
   const bufferLatencyMs = ((bufferFrames / Math.max(1, sampleRate)) * 1000).toFixed(1);
 
   return (
+    <UiStyleContext.Provider value={{ uiStyle, setUiStyle }}>
     <div className="min-h-screen flex flex-col bg-[var(--bg-app)] text-[var(--text-main)]">
       {/* Hidden file inputs for Set loading & MP3/WAV loading */}
       <input
@@ -2296,6 +2314,29 @@ export default function App() {
                       <span>{t.label}</span>
                     </span>
                     {theme === t.id && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                  </button>
+                ))}
+                <div className="my-1 border-t border-[var(--border-main)]" />
+                <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Console Style
+                </div>
+                {(
+                  [
+                    ['analog', 'Analog Studio (SSL / Harrison)'],
+                    ['flat', 'Classic Flat'],
+                  ] as [UiStyle, string][]
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      setUiStyle(val);
+                      setOpenMenu(null);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-1.5 text-left text-[var(--text-main)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <span>{label}</span>
+                    {uiStyle === val && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                   </button>
                 ))}
                 <div className="my-1 border-t border-[var(--border-main)]" />
@@ -2881,5 +2922,6 @@ export default function App() {
         onToggleAuxPreFader={handleToggleAuxPreFader}
       />
     </div>
+    </UiStyleContext.Provider>
   );
 }

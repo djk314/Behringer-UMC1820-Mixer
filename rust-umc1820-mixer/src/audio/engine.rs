@@ -90,7 +90,7 @@ impl AudioEngineHandle {
             let mut batch = [0.0_f32; 2048];
             let mut pcm_bytes = Vec::with_capacity(4096);
 
-            let drain_once = |rx: &mut ringbuf::HeapCons<f32>,
+            let mut drain_once = |rx: &mut ringbuf::HeapCons<f32>,
                               writer: &mut BufWriter<File>,
                               pcm: &mut Vec<u8>|
              -> Result<u64, String> {
