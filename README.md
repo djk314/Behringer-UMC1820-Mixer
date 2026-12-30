@@ -65,7 +65,19 @@ chmod +x build_macos_app.sh && ./build_macos_app.sh
 # (pass --universal for Apple Silicon + Intel)
 ```
 
-### Native Rust Console — Linux (ALSA / PipeWire-JACK + VST3 / VST2)
+### Native Rust Console — Linux (AppImage or ALSA / PipeWire-JACK)
+One-command install, release compile, and AppImage packaging (supports Ubuntu/Debian, Fedora, Arch, and openSUSE):
+
+```bash
+cd rust-umc1820-mixer
+chmod +x build_linux_appimage.sh
+./build_linux_appimage.sh --install-deps --install
+```
+
+*(Outputs `dist/UMC1820-Studio-Mixer-1.3.0-<arch>.AppImage` and optionally installs it to `~/.local/bin` with a desktop menu entry.)*
+
+Or build and run manually:
+
 ```bash
 # Ubuntu / Debian / Mint / Pop!_OS
 sudo apt update && sudo apt install -y build-essential pkg-config libasound2-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev zenity

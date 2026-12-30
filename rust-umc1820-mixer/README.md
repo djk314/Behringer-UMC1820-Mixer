@@ -66,7 +66,16 @@ chmod +x build_macos_app.sh && ./build_macos_app.sh
 # Add --universal for Apple Silicon + Intel
 ```
 
-### Linux (ALSA / PipeWire-JACK + VST3 / VST2)
+### Linux (AppImage or ALSA / PipeWire-JACK + VST3 / VST2)
+One-command dependency install, release build, and AppImage packaging:
+
+```bash
+chmod +x build_linux_appimage.sh
+./build_linux_appimage.sh --install-deps --install
+```
+
+*(Or build manually:)*
+
 ```bash
 # Ubuntu / Debian / Mint / Pop!_OS
 sudo apt update && sudo apt install -y build-essential pkg-config libasound2-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev zenity
